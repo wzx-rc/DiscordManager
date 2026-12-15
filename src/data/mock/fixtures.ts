@@ -12,18 +12,18 @@ import type {
 } from "../types";
 
 export const SERVERS: ServerSummary[] = [
-  { id: "wzx", name: "WZX Community", short: "WZX", pilotedSince: "2026-11-02" },
+  { id: "wzx", name: "WZX Community", short: "WZX", pilotedSince: "2026-11-02", owner: "Wzx" },
   { id: "labs", name: "WZX Labs", short: "LB", pilotedSince: "2026-12-01" },
   { id: "test", name: "Test server", short: "TS", pilotedSince: "2026-10-20" },
 ];
 
 export const ROLES: Role[] = [
-  { id: "r-admin", name: "Admin", color: "#FF9AAE", position: 1, members: 3 },
-  { id: "r-pilot", name: "Pilot (bot)", color: "#8B7BFF", position: 2, members: 1, isBot: true },
-  { id: "r-staff", name: "Staff", color: "#FF7A93", position: 3, members: 18 },
-  { id: "r-creator", name: "Creator", color: "#9FEFD0", position: 4, members: 310 },
-  { id: "r-patreon", name: "Patreon", color: "#FFCF85", position: 5, members: 920 },
-  { id: "r-member", name: "Member", color: "#9CC2FF", position: 6, members: 41206 },
+  { id: "r-admin", name: "Admin", color: "#F23F43", position: 1, members: 3 },
+  { id: "r-pilot", name: "Pilot (bot)", color: "#5865F2", position: 2, members: 1, isBot: true },
+  { id: "r-staff", name: "Staff", color: "#EB459E", position: 3, members: 18 },
+  { id: "r-creator", name: "Creator", color: "#23A55A", position: 4, members: 310 },
+  { id: "r-patreon", name: "Patreon", color: "#F0B232", position: 5, members: 920 },
+  { id: "r-member", name: "Member", color: "#80848E", position: 6, members: 41206 },
 ];
 
 export const CATEGORIES: Category[] = [

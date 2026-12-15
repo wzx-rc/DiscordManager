@@ -9,6 +9,8 @@ export interface ServerSummary {
   name: string;
   short: string; // 2–3 letters for the server rail
   pilotedSince: string; // ISO date
+  /** display name of the person who connected the server */
+  owner?: string;
 }
 
 export type Tone = "good" | "neutral" | "warn" | "bad";

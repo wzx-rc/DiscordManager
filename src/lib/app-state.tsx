@@ -1,26 +1,20 @@
 import { createContext, useContext } from "react";
+import type { Period } from "../data";
 
-export type ScreenId =
-  | "overview"
-  | "analytics"
-  | "channels"
-  | "permissions"
-  | "members"
-  | "moderation"
-  | "cleanup"
-  | "snapshots"
-  | "settings";
+export type SectionId = "overview" | "pilot" | "activity" | "channels" | "members" | "log";
 
 export interface AppState {
   serverId: string;
-  screen: ScreenId;
-  go: (s: ScreenId) => void;
-  /** naming style picked on the Channels screen, used by the matching plan */
+  period: Period;
+  setPeriod: (p: Period) => void;
+  /** naming style picked in Channels, used by the matching plan */
   channelStyle: string;
   setChannelStyle: (s: string) => void;
-  /** permissions screen focus */
+  /** channel shown in the permission table */
   permChannel: string;
   setPermChannel: (id: string) => void;
+  /** scroll the dashboard to a section */
+  goTo: (id: SectionId) => void;
 }
 
 export const AppCtx = createContext<AppState | null>(null);

@@ -1,6 +1,6 @@
 [package]
 name = "discord-pilot"
-version = "0.1.0"
+version = "0.3.0"
 description = "Discord Pilot: a Claude-driven control room for your Discord server"
 authors = ["WZX Labs"]
 edition = "2021"

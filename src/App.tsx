@@ -1,58 +1,55 @@
-import { useEffect, useMemo, useState } from "react";
-import { useQuery, type Scope } from "./data";
-import { AppCtx, type AppState, type ScreenId } from "./lib/app-state";
-import { ServerRail, Sidebar } from "./components/Shell";
-import { PilotPanel } from "./components/PilotPanel";
-import { OverviewScreen } from "./screens/Overview";
-import { ChannelsScreen } from "./screens/Channels";
-import { PermissionsScreen } from "./screens/Permissions";
-import { MembersScreen } from "./screens/Members";
-import { PlaceholderScreen } from "./screens/Placeholder";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, type Period } from "./data";
+import { AppCtx, type AppState, type SectionId } from "./lib/app-state";
+import { Sidebar } from "./components/Sidebar";
+import { Header, Kpis } from "./sections/Overview";
+import { PilotSection } from "./sections/Pilot";
+import { ActivitySection } from "./sections/Activity";
+import { ChannelsSection } from "./sections/Channels";
+import { MembersSection } from "./sections/Members";
+import { LogSection } from "./sections/Log";
 
-const SCOPE: Record<ScreenId, Scope> = {
-  overview: "overview",
-  analytics: "overview",
-  channels: "channels",
-  permissions: "permissions",
-  members: "members",
-  moderation: "members",
-  cleanup: "members",
-  snapshots: "global",
-  settings: "global",
-};
-
-function readHash(): ScreenId {
-  const h = window.location.hash.replace("#/", "") as ScreenId;
-  return h in SCOPE ? h : "overview";
-}
+export const SECTIONS: SectionId[] = ["overview", "pilot", "activity", "channels", "members", "log"];
 
 export function App() {
   const servers = useQuery((ds) => ds.servers(), []);
-  const [serverId, setServerId] = useState("wzx");
-  const [screen, setScreen] = useState<ScreenId>(readHash);
-  const [channelStyle, setChannelStyle] = useState("Small caps");
+  const serverId = "wzx";
+  const [period, setPeriod] = useState<Period>(30);
+  const [channelStyle, setChannelStyle] = useState("Icon");
   const [permChannel, setPermChannel] = useState("announcements");
+  const [current, setCurrent] = useState<SectionId>("overview");
+  const mainRef = useRef<HTMLElement>(null);
 
+  // Scroll spy: the section whose top passed the upper third of the view is current.
   useEffect(() => {
-    const on = () => setScreen(readHash());
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
+    const main = mainRef.current;
+    if (!main) return;
+    const on = () => {
+      const limit = main.getBoundingClientRect().top + main.clientHeight / 3;
+      let cur: SectionId = "overview";
+      for (const id of SECTIONS) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= limit) cur = id;
+      }
+      if (main.scrollTop + main.clientHeight >= main.scrollHeight - 4) cur = SECTIONS[SECTIONS.length - 1];
+      setCurrent(cur);
+    };
+    main.addEventListener("scroll", on, { passive: true });
+    return () => main.removeEventListener("scroll", on);
   }, []);
 
   const state: AppState = useMemo(
     () => ({
       serverId,
-      screen,
-      go: (s) => {
-        window.location.hash = `#/${s}`;
-        setScreen(s);
-      },
+      period,
+      setPeriod,
       channelStyle,
       setChannelStyle,
       permChannel,
       setPermChannel,
+      goTo: (id) => document.getElementById(id)?.scrollIntoView({ block: "start" }),
     }),
-    [serverId, screen, channelStyle, permChannel],
+    [period, channelStyle, permChannel],
   );
 
   const server = servers.data?.find((s) => s.id === serverId);
@@ -60,16 +57,18 @@ export function App() {
   return (
     <AppCtx.Provider value={state}>
       <div className="shell">
-        <ServerRail servers={servers.data ?? []} current={serverId} onPick={setServerId} />
-        <Sidebar server={server} />
-        <main className="main" key={screen}>
-          {screen === "overview" && <OverviewScreen />}
-          {screen === "channels" && <ChannelsScreen />}
-          {screen === "permissions" && <PermissionsScreen />}
-          {screen === "members" && <MembersScreen />}
-          {!["overview", "channels", "permissions", "members"].includes(screen) && <PlaceholderScreen id={screen} />}
+        <Sidebar server={server} current={current} />
+        <main className="main" ref={mainRef}>
+          <div className="page">
+            <Header server={server} />
+            <Kpis />
+            <PilotSection />
+            <ActivitySection />
+            <ChannelsSection />
+            <MembersSection />
+            <LogSection />
+          </div>
         </main>
-        <PilotPanel scope={SCOPE[screen]} />
       </div>
     </AppCtx.Provider>
   );

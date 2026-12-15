@@ -1,4 +1,17 @@
 const PATHS = {
+  grid: (
+    <>
+      <rect x="3" y="3" width="7" height="9" rx="1.5" />
+      <rect x="14" y="3" width="7" height="5" rx="1.5" />
+      <rect x="14" y="12" width="7" height="9" rx="1.5" />
+      <rect x="3" y="16" width="7" height="5" rx="1.5" />
+    </>
+  ),
+  minus: <path d="M6 12h12" />,
+  plus: <path d="M12 6v12M6 12h12" />,
+  tilde: <path d="M5 13c2-3 4-3 7-1s5 2 7-1" />,
+  x: <path d="M6 6l12 12M18 6L6 18" />,
+  bang: <path d="M12 6v8M12 18v.5" />,
   pulse: <path d="M3 12h4l3-8 4 16 3-8h4" />,
   chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   hash: <path d="M5 9h15M4 15h15M10 3L8 21M16 3l-2 18" />,

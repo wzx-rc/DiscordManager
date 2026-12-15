@@ -112,7 +112,7 @@ export class MockDataSource implements DataSource {
     return wait({
       headline,
       summary:
-        "Messages are up 18%, mostly in #general and #help on weekday evenings. Anyone can still ping @everyone in 4 channels. I have a fix ready on the right.",
+        "Messages are up 18%, mostly in #general and #help on weekday evenings. Anyone can still ping @everyone in 4 channels. A fix is ready in Pilot.",
       kpis: [
         { id: "members", label: "Members", value: 48312, delta: `+${Math.round(872 * scale)} in ${period} days`, tone: "good" },
         { id: "talkers", label: `Talked in ${period} days`, value: Math.round(6940 * Math.sqrt(scale)), delta: `${Math.round(14 * Math.sqrt(scale))}% of members`, tone: "neutral" },

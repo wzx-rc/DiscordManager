@@ -29,21 +29,28 @@ src/
     DataSource.ts       the only contract the UI depends on
     mock/               MockDataSource + fixtures (fictional "WZX Community")
     index.ts            createDataSource(): the single switch mock → engine
-  components/           Shell (server rail, sidebar), PilotPanel, Charts, PermTable, Icon
-  screens/              Overview, Channels, Permissions, Members, Placeholder (later screens)
-  styles/app.css        theme tokens (indigo night, violet accent) and components
+  components/           Sidebar, PermTable, Icon, Skeleton
+  sections/             the dashboard sections: Overview, Pilot, Activity, Channels, Members, Log
+  styles/app.css        theme tokens (Discord colours, Michroma + Hanken Grotesk) and components
 src-tauri/              Rust shell, window config, Windows bundle (NSIS + MSI)
 .github/workflows/      Windows build on GitHub Actions, uploads the installers
 ```
 
-## Screens
+## Dashboard
 
-- **Overview**: Claude-written headline, key numbers, hour × weekday heatmap, messages per day, loudest channels. 7/30/90 days.
-- **Channels & formatting**: naming styles with a Discord-like before/after preview, permission table per channel.
-- **Permissions**: matrix per channel, risky overrides highlighted, channels out of sync with their category.
-- **Members & roles**: activity breakdown (with data coverage, a quiet member is not a suspect), search, selection, role ladder.
-- **Pilot panel** (every screen): plans with a diff (+ / − / ~), Approve / Reject, a second confirmation for anything that cannot be undone, suggestions, flight log, and a box to ask Claude.
-- Analytics, Moderation, Cleanup, Snapshots, Settings: planned, placeholder screens.
+One long scrolling page, the sidebar jumps between sections:
+
+- **Overview**: Claude-written headline, key numbers, 7/30/90 days.
+- **Pilot**: plans from Claude with their steps (+ / − / ~), Approve / Reject, a second confirmation for anything that cannot be undone, and a box to ask Claude.
+- **Activity**: messages per day, busiest channels, when people talk, hour × weekday heatmap.
+- **Channels**: naming styles with a Discord-like before/after preview, a check-up, and who can do what per channel.
+- **Members & roles**: activity breakdown (a quiet member is not a suspect), role ladder, searchable member list. Actions on members become plans to approve.
+- **Flight log** and Snapshots.
+
+## Builds
+
+Every push builds the Windows installers on GitHub Actions (`.github/workflows/windows-build.yml`).
+Get them from the **Releases** page (pre-release "Latest build (branch)") or from the run's artifacts.
 
 ## Plugging in the real engine
 

@@ -1,0 +1,60 @@
+import { useQuery, type ServerSummary } from "../data";
+import { useApp, type SectionId } from "../lib/app-state";
+import { Icon, type IconName } from "./Icon";
+
+const NAV: { id: SectionId; label: string; icon: IconName }[] = [
+  { id: "overview", label: "Overview", icon: "grid" },
+  { id: "pilot", label: "Pilot", icon: "pulse" },
+  { id: "activity", label: "Activity", icon: "chart" },
+  { id: "channels", label: "Channels", icon: "hash" },
+  { id: "members", label: "Members & roles", icon: "users" },
+  { id: "log", label: "Flight log", icon: "clock" },
+];
+
+export function Logo() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+      <rect x="1" y="1" width="26" height="26" rx="7" fill="#3F4147" stroke="#4E5058" />
+      <path d="M6 15h4l2-5 4 9 2-4h4" fill="none" stroke="#5865F2" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function Sidebar({ server, current }: { server?: ServerSummary; current: SectionId }) {
+  const { serverId, goTo } = useApp();
+  const engine = useQuery((ds) => ds.engine(), []);
+  const plans = useQuery((ds) => ds.plans(serverId), [serverId], true);
+  const waiting = plans.data?.filter((p) => p.status === "pending").length ?? 0;
+  const demo = engine.data?.mode === "mock";
+
+  return (
+    <aside className="side">
+      <div className="brand">
+        <Logo />
+        <div className="col" style={{ gap: 2 }}>
+          <span className="brand-name">DISCORD PILOT</span>
+          <span className="mu xs">{server?.name ?? "…"}</span>
+        </div>
+      </div>
+      <nav className="nav" aria-label="Sections">
+        {NAV.map((n) => (
+          <button key={n.id} aria-current={current === n.id} onClick={() => goTo(n.id)}>
+            <Icon name={n.icon} size={18} width={1.8} />
+            {n.label}
+            {n.id === "pilot" && waiting > 0 && (
+              <span className="count" aria-label={`${waiting} plans waiting`}>
+                {waiting}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+      <div className="side-card">
+        <span className="eb">{demo ? "Demo data" : "Connected"}</span>
+        <span className="mu small" style={{ lineHeight: 1.45 }}>
+          {demo ? "No bot connected yet. Numbers are samples, not the server's real data." : "Claude is piloting this server."}
+        </span>
+      </div>
+    </aside>
+  );
+}
