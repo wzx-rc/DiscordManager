@@ -48,7 +48,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBERkRGN0JEMTVBMDZFQzEKUldUQmJxQVZ2ZmY5RGU4Q3pNRmdCb054Nzg4cm1LN09qQ0dBOUM3WTcvV1pkSVhBM1AzSzhIb1oK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY1RTU3REM1RUIxOUY1MUQKUldRZDlSbnJ4WDNsWlFBYkZ0YW54VU9tQlNwZkw2NUw4dE9tSnZwc0dXSHpEejVzUlVFVzVJVVQK",
       "endpoints": [
         "https://github.com/wzx-rc/DiscordManager/releases/latest/download/latest.json"
       ],
