@@ -1042,6 +1042,14 @@ impl Engine {
         }))
     }
 
+    /// How many members a prune of `days` would remove (members with no role only).
+    pub async fn prune_count(&self, days: u8) -> Result<serde_json::Value, String> {
+        let http = self.http()?;
+        let g = self.guild_id().ok_or("No server selected")?;
+        let p = http.get_guild_prune_count(g, days.clamp(1, 30)).await.map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({ "days": days.clamp(1, 30), "wouldRemove": p.pruned }))
+    }
+
     // ── Plans ────────────────────────────────────────────────────────────────
 
     fn lookup(&self) -> Lookup {

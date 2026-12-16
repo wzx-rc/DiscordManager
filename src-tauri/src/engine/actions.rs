@@ -143,6 +143,8 @@ pub enum Action {
     DeleteAutomodRule { rule_id: String },
     DeleteWebhook { webhook_id: String },
     DeleteInvite { code: String },
+    /// Discord prune: kick members with NO role who have not been online for `days` (1-30).
+    PruneMembers { days: u8 },
 }
 
 fn yes() -> bool {
@@ -218,6 +220,7 @@ impl Action {
                 | Action::DeleteMessages { .. }
                 | Action::DeleteWebhook { .. }
                 | Action::DeleteInvite { .. }
+                | Action::PruneMembers { .. }
         )
     }
 
@@ -335,6 +338,7 @@ impl Action {
             Action::DeleteAutomodRule { rule_id } => ("remove", format!("Delete AutoMod rule {rule_id}")),
             Action::DeleteWebhook { webhook_id } => ("remove", format!("Delete webhook {webhook_id}")),
             Action::DeleteInvite { code } => ("remove", format!("Delete invite {}", mask(code))),
+            Action::PruneMembers { days } => ("remove", format!("Prune members with no role who were not online for {days} days")),
         }
     }
 
@@ -562,6 +566,7 @@ impl Action {
                 http.delete_webhook(serenity::all::WebhookId::new(id(webhook_id)?), reason).await.map_err(e)
             }
             Action::DeleteInvite { code } => http.delete_invite(code, reason).await.map(|_| ()).map_err(e),
+            Action::PruneMembers { days } => http.start_guild_prune(guild, (*days).clamp(1, 30), reason).await.map(|_| ()).map_err(e),
         }
     }
 }
