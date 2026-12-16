@@ -50,7 +50,12 @@ One long scrolling page, the sidebar jumps between sections:
 ## Builds
 
 Every push builds the Windows installers on GitHub Actions (`.github/workflows/windows-build.yml`).
-Get them from the **Releases** page (pre-release "Latest build (branch)") or from the run's artifacts.
+Pushes to the default branch publish the release **Discord Pilot (latest)** with the installer and `latest.json`.
+
+**Auto-update:** the installed app checks `latest.json` at launch, installs a newer build on its own and restarts.
+Updates are signed: the private key lives only on Wzx's PC (`%USERPROFILE%\.discord-pilot\updater.key`) and in the
+repo secret `TAURI_SIGNING_PRIVATE_KEY`; the public key is in `src-tauri/tauri.conf.json`. Each build is versioned
+`0.3.<run number>`. Other branches publish a pre-release "Latest build (branch)" for testing.
 
 ## Plugging in the real engine
 
