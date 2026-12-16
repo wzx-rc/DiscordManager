@@ -122,6 +122,8 @@ pub struct Role {
     pub position: usize,
     pub members: usize,
     pub is_bot: bool,
+    /// Server-wide permissions the role grants (Discord names).
+    pub permissions: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]

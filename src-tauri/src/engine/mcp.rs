@@ -117,7 +117,7 @@ async fn call(engine: &Arc<Engine>, name: &str, a: Value) -> Result<Value, Strin
         "get_overview" => ser(engine.overview(n("days").unwrap_or(30))?),
         "list_channels" => ser(engine.channels()?),
         "get_permissions" => ser(engine.permissions(&s("channelId").ok_or("channelId is required")?)?),
-        "list_roles" => ser(engine.roles()?),
+        "list_roles" => ser(json!({ "everyonePermissions": engine.everyone_permissions()?, "roles": engine.roles()? })),
         "get_security" => engine.security().await,
         "prune_count" => engine.prune_count(n("days").unwrap_or(30) as u8).await,
         "list_members" => ser(engine.members(MemberQuery {
@@ -158,7 +158,7 @@ fn tools() -> Value {
         { "name": "get_permissions", "description": "Who can do what in one channel (overwrites per role), with risky ones flagged.", "inputSchema": obj(json!({ "channelId": { "type": "string" } }), vec!["channelId"]) },
         { "name": "get_security", "description": "Server safety settings (verification level, media filter, 2FA, features), AutoMod rules, webhooks, invites and the last 100 audit log entries.", "inputSchema": obj(json!({}), vec![]) },
         { "name": "prune_count", "description": "How many members a Discord prune would remove: members with no role, offline for `days` (1-30).", "inputSchema": obj(json!({ "days": { "type": "integer", "minimum": 1, "maximum": 30 } }), vec![]) },
-        { "name": "list_roles", "description": "Roles from top to bottom with member counts.", "inputSchema": obj(json!({}), vec![]) },
+        { "name": "list_roles", "description": "Roles from top to bottom with member counts and server-wide permissions, plus what @everyone can do.", "inputSchema": obj(json!({}), vec![]) },
         { "name": "list_members", "description": "Members with top role, join date, last message and activity (active = wrote in 30 days, quiet, unseen).", "inputSchema": obj(json!({ "activity": { "type": "string", "enum": ["all", "active", "quiet", "unseen"] }, "search": { "type": "string" }, "offset": { "type": "integer" }, "limit": { "type": "integer" } }), vec![]) },
         { "name": "get_activity", "description": "Members split by activity, and since when the bot has data.", "inputSchema": obj(json!({}), vec![]) },
         { "name": "read_messages", "description": "Latest messages of a channel (read live, not stored).", "inputSchema": obj(json!({ "channelId": { "type": "string" }, "limit": { "type": "integer", "maximum": 100 } }), vec!["channelId"]) },

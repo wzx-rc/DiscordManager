@@ -854,6 +854,7 @@ impl Engine {
                     position: i + 1,
                     members: counts.get(&r.id.get()).copied().unwrap_or(0),
                     is_bot: r.tags.bot_id.is_some() || r.managed,
+                    permissions: r.permissions.get_permission_names().into_iter().map(String::from).collect(),
                 })
                 .collect()
         })
@@ -1040,6 +1041,16 @@ impl Engine {
             "invites": invites,
             "auditLog": audit,
         }))
+    }
+
+    /// Permissions @everyone has server-wide.
+    pub fn everyone_permissions(&self) -> Result<Vec<String>, String> {
+        self.with_guild(|g| {
+            g.roles
+                .get(&serenity::all::RoleId::new(g.id.get()))
+                .map(|r| r.permissions.get_permission_names().into_iter().map(String::from).collect())
+                .unwrap_or_default()
+        })
     }
 
     /// How many members a prune of `days` would remove (members with no role only).
