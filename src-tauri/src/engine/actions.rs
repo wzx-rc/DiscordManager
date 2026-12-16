@@ -140,6 +140,22 @@ pub enum Action {
         #[serde(default)]
         exempt_channels: Vec<String>,
     },
+    /// Change an existing AutoMod rule (e.g. one Discord won't let you delete).
+    EditAutomodRule {
+        rule_id: String,
+        #[serde(default)]
+        name: Option<String>,
+        /// for a mention_spam rule: new max mentions per message
+        #[serde(default)]
+        mention_limit: Option<u8>,
+        /// replaces the exempt roles when given
+        #[serde(default)]
+        exempt_roles: Option<Vec<String>>,
+        #[serde(default)]
+        exempt_channels: Option<Vec<String>>,
+        #[serde(default)]
+        enabled: Option<bool>,
+    },
     DeleteAutomodRule { rule_id: String },
     DeleteWebhook { webhook_id: String },
     DeleteInvite { code: String },
@@ -335,6 +351,13 @@ impl Action {
                 };
                 ("add", format!("AutoMod rule “{name}”: {t}, then {}", what.join(" + ")))
             }
+            Action::EditAutomodRule { rule_id, mention_limit, .. } => (
+                "change",
+                match mention_limit {
+                    Some(l) => format!("AutoMod rule {rule_id}: max {l} mentions per message"),
+                    None => format!("Update AutoMod rule {rule_id}"),
+                },
+            ),
             Action::DeleteAutomodRule { rule_id } => ("remove", format!("Delete AutoMod rule {rule_id}")),
             Action::DeleteWebhook { webhook_id } => ("remove", format!("Delete webhook {webhook_id}")),
             Action::DeleteInvite { code } => ("remove", format!("Delete invite {}", mask(code))),
@@ -560,6 +583,27 @@ impl Action {
                     .exempt_channels(chans)
                     .enabled(true);
                 guild.create_automod_rule(http, b).await.map(|_| ()).map_err(e)
+            }
+            Action::EditAutomodRule { rule_id, name, mention_limit, exempt_roles, exempt_channels, enabled } => {
+                use serenity::all::automod::Trigger;
+                use serenity::all::EditAutoModRule;
+                let mut b = EditAutoModRule::new();
+                if let Some(x) = name {
+                    b = b.name(x.clone());
+                }
+                if let Some(l) = mention_limit {
+                    b = b.trigger(Trigger::MentionSpam { mention_total_limit: (*l).clamp(1, 50) });
+                }
+                if let Some(r) = exempt_roles {
+                    b = b.exempt_roles(r.iter().map(|x| id(x).map(RoleId::new)).collect::<Result<Vec<_>, _>>()?);
+                }
+                if let Some(c) = exempt_channels {
+                    b = b.exempt_channels(c.iter().map(|x| id(x).map(ChannelId::new)).collect::<Result<Vec<_>, _>>()?);
+                }
+                if let Some(en) = enabled {
+                    b = b.enabled(*en);
+                }
+                guild.edit_automod_rule(http, id(rule_id)?, b).await.map(|_| ()).map_err(e)
             }
             Action::DeleteAutomodRule { rule_id } => guild.delete_automod_rule(http, id(rule_id)?).await.map_err(e),
             Action::DeleteWebhook { webhook_id } => {
