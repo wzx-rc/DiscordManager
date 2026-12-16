@@ -17,7 +17,7 @@ export function Logo() {
   return (
     <svg width="28" height="28" viewBox="0 0 1024 1024" aria-hidden="true">
       <rect x="32" y="32" width="960" height="960" rx="224" fill="#5865F2" />
-      <path d="M196 548 H366 L440 330 L584 726 L658 512 H828" fill="none" stroke="#FFFFFF" strokeWidth="96" strokeLinejoin="round" strokeLinecap="round" />
+      <path transform="translate(80 -80) translate(512 512) scale(0.86) translate(-512 -512) rotate(45 512 512) translate(0 24)" d="M512 214 L746 790 L512 672 L278 790 Z" fill="#FFFFFF" stroke="#FFFFFF" strokeWidth="44" strokeLinejoin="round" />
     </svg>
   );
 }
