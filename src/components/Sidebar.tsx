@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useQuery, type ServerSummary } from "../data";
 import { useApp, type SectionId } from "../lib/app-state";
 import { Icon, type IconName } from "./Icon";
@@ -26,6 +27,11 @@ export function Sidebar({ server, current }: { server?: ServerSummary; current: 
   const plans = useQuery((ds) => ds.plans(serverId), [serverId], true);
   const waiting = plans.data?.filter((p) => p.status === "pending").length ?? 0;
   const demo = engine.data?.mode === "mock";
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    void import("@tauri-apps/api/app").then((m) => m.getVersion()).then(setVersion, () => undefined);
+  }, []);
 
   return (
     <aside className="side">
@@ -54,6 +60,7 @@ export function Sidebar({ server, current }: { server?: ServerSummary; current: 
         <span className="mu small" style={{ lineHeight: 1.45 }}>
           {demo ? "No bot connected yet. Numbers are samples, not the server's real data." : "Claude is piloting this server."}
         </span>
+        {version && <span className="mu xs">Version {version}, updates itself at launch</span>}
       </div>
     </aside>
   );
