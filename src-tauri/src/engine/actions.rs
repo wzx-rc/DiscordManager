@@ -91,6 +91,62 @@ pub enum Action {
     },
     SendMessage { channel_id: String, content: String },
     DeleteMessages { channel_id: String, message_ids: Vec<String> },
+    /// Server-wide safety settings. Each field is optional; missing fields stay as they are.
+    SetServerSecurity {
+        /// none | low (verified email) | medium (+ account older than 5 min) | high (+ member for 10 min) | highest (verified phone)
+        #[serde(default)]
+        verification_level: Option<String>,
+        /// off | no_role (scan members without a role) | all
+        #[serde(default)]
+        explicit_content_filter: Option<String>,
+        /// all | mentions
+        #[serde(default)]
+        default_notifications: Option<String>,
+    },
+    /// Create a Discord AutoMod rule (blocks messages before anyone sees them).
+    CreateAutomodRule {
+        name: String,
+        /// spam | mention_spam | keywords | preset
+        trigger: String,
+        /// for keywords: words or phrases, with * wildcards (e.g. "*free nitro*")
+        #[serde(default)]
+        keywords: Vec<String>,
+        /// for keywords: up to 10 regex patterns
+        #[serde(default)]
+        regex: Vec<String>,
+        /// words that never trigger the rule
+        #[serde(default)]
+        allow: Vec<String>,
+        /// for preset: profanity | sexual_content | slurs
+        #[serde(default)]
+        presets: Vec<String>,
+        /// for mention_spam: max unique mentions per message (default 5)
+        #[serde(default)]
+        mention_limit: Option<u8>,
+        /// block the message (default true)
+        #[serde(default = "yes")]
+        block: bool,
+        /// shown to the member when a message is blocked
+        #[serde(default)]
+        block_message: Option<String>,
+        /// post an alert with the blocked content in this channel
+        #[serde(default)]
+        alert_channel_id: Option<String>,
+        /// keywords only: time the member out
+        #[serde(default)]
+        timeout_minutes: Option<u32>,
+        #[serde(default)]
+        exempt_roles: Vec<String>,
+        #[serde(default)]
+        exempt_channels: Vec<String>,
+    },
+    DeleteAutomodRule { rule_id: String },
+    DeleteWebhook { webhook_id: String },
+    DeleteInvite { code: String },
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Name lookup used to make plan lines readable.
@@ -160,6 +216,8 @@ impl Action {
                 | Action::Ban { .. }
                 | Action::SendMessage { .. }
                 | Action::DeleteMessages { .. }
+                | Action::DeleteWebhook { .. }
+                | Action::DeleteInvite { .. }
         )
     }
 
@@ -242,6 +300,41 @@ impl Action {
             ),
             Action::SendMessage { channel_id, content } => ("add", format!("Post in #{}: “{}”", n.channel(channel_id), short(content, 80))),
             Action::DeleteMessages { channel_id, message_ids } => ("remove", format!("Delete {} messages in #{}", message_ids.len(), n.channel(channel_id))),
+            Action::SetServerSecurity { verification_level, explicit_content_filter, default_notifications } => {
+                let mut parts = Vec::new();
+                if let Some(v) = verification_level {
+                    parts.push(format!("verification level to {v}"));
+                }
+                if let Some(v) = explicit_content_filter {
+                    parts.push(format!("media filter to {}", v.replace('_', " ")));
+                }
+                if let Some(v) = default_notifications {
+                    parts.push(format!("default notifications to {v}"));
+                }
+                ("change", format!("Set the server's {}", if parts.is_empty() { "security (no change)".into() } else { parts.join(", ") }))
+            }
+            Action::CreateAutomodRule { name, trigger, keywords, block, alert_channel_id, timeout_minutes, .. } => {
+                let mut what = Vec::new();
+                if *block {
+                    what.push("block".to_string());
+                }
+                if let Some(c) = alert_channel_id {
+                    what.push(format!("alert in #{}", n.channel(c)));
+                }
+                if let Some(m) = timeout_minutes {
+                    what.push(format!("time out {}", duration(*m)));
+                }
+                let t = match trigger.as_str() {
+                    "keywords" => format!("{} keyword{}", keywords.len(), if keywords.len() == 1 { "" } else { "s" }),
+                    "mention_spam" => "mass mentions".into(),
+                    "preset" => "Discord word lists".into(),
+                    _ => "suspected spam".into(),
+                };
+                ("add", format!("AutoMod rule “{name}”: {t}, then {}", what.join(" + ")))
+            }
+            Action::DeleteAutomodRule { rule_id } => ("remove", format!("Delete AutoMod rule {rule_id}")),
+            Action::DeleteWebhook { webhook_id } => ("remove", format!("Delete webhook {webhook_id}")),
+            Action::DeleteInvite { code } => ("remove", format!("Delete invite {}", mask(code))),
         }
     }
 
@@ -374,8 +467,108 @@ impl Action {
                 }
                 Ok(())
             }
+            Action::SetServerSecurity { verification_level, explicit_content_filter, default_notifications } => {
+                use serenity::all::{DefaultMessageNotificationLevel, EditGuild, ExplicitContentFilter, VerificationLevel};
+                let mut b = EditGuild::new().audit_log_reason("Discord Pilot: plan approved in the app");
+                if let Some(v) = verification_level {
+                    b = b.verification_level(match v.as_str() {
+                        "none" => VerificationLevel::None,
+                        "low" => VerificationLevel::Low,
+                        "medium" => VerificationLevel::Medium,
+                        "high" => VerificationLevel::High,
+                        "highest" => VerificationLevel::Higher,
+                        o => return Err(format!("Unknown verification level \"{o}\"")),
+                    });
+                }
+                if let Some(v) = explicit_content_filter {
+                    b = b.explicit_content_filter(Some(match v.as_str() {
+                        "off" => ExplicitContentFilter::None,
+                        "no_role" => ExplicitContentFilter::WithoutRole,
+                        "all" => ExplicitContentFilter::All,
+                        o => return Err(format!("Unknown media filter \"{o}\"")),
+                    }));
+                }
+                if let Some(v) = default_notifications {
+                    b = b.default_message_notifications(Some(match v.as_str() {
+                        "all" => DefaultMessageNotificationLevel::All,
+                        "mentions" => DefaultMessageNotificationLevel::Mentions,
+                        o => return Err(format!("Unknown notification level \"{o}\"")),
+                    }));
+                }
+                guild.edit(http, b).await.map(|_| ()).map_err(e)
+            }
+            Action::CreateAutomodRule {
+                name,
+                trigger,
+                keywords,
+                regex,
+                allow,
+                presets,
+                mention_limit,
+                block,
+                block_message,
+                alert_channel_id,
+                timeout_minutes,
+                exempt_roles,
+                exempt_channels,
+            } => {
+                use serenity::all::automod::{Action as AmAction, EventType, KeywordPresetType, Trigger};
+                use serenity::all::EditAutoModRule;
+                let t = match trigger.as_str() {
+                    "spam" => Trigger::Spam,
+                    "mention_spam" => Trigger::MentionSpam { mention_total_limit: mention_limit.unwrap_or(5).clamp(1, 50) },
+                    "keywords" => Trigger::Keyword { strings: keywords.clone(), regex_patterns: regex.clone(), allow_list: allow.clone() },
+                    "preset" => Trigger::KeywordPreset {
+                        presets: presets
+                            .iter()
+                            .map(|p| match p.as_str() {
+                                "profanity" => Ok(KeywordPresetType::Profanity),
+                                "sexual_content" => Ok(KeywordPresetType::SexualContent),
+                                "slurs" => Ok(KeywordPresetType::Slurs),
+                                o => Err(format!("Unknown word list \"{o}\"")),
+                            })
+                            .collect::<Result<Vec<_>, _>>()?,
+                        allow_list: allow.clone(),
+                    },
+                    o => return Err(format!("Unknown AutoMod trigger \"{o}\"")),
+                };
+                let mut acts = Vec::new();
+                if *block {
+                    acts.push(AmAction::BlockMessage { custom_message: block_message.clone() });
+                }
+                if let Some(c) = alert_channel_id {
+                    acts.push(AmAction::Alert(ChannelId::new(id(c)?)));
+                }
+                if let Some(m) = timeout_minutes {
+                    acts.push(AmAction::Timeout(std::time::Duration::from_secs((*m as u64).min(40_320) * 60)));
+                }
+                if acts.is_empty() {
+                    return Err("An AutoMod rule needs at least one action".into());
+                }
+                let roles = exempt_roles.iter().map(|r| id(r).map(RoleId::new)).collect::<Result<Vec<_>, _>>()?;
+                let chans = exempt_channels.iter().map(|c| id(c).map(ChannelId::new)).collect::<Result<Vec<_>, _>>()?;
+                let b = EditAutoModRule::new()
+                    .name(name.clone())
+                    .event_type(EventType::MessageSend)
+                    .trigger(t)
+                    .actions(acts)
+                    .exempt_roles(roles)
+                    .exempt_channels(chans)
+                    .enabled(true);
+                guild.create_automod_rule(http, b).await.map(|_| ()).map_err(e)
+            }
+            Action::DeleteAutomodRule { rule_id } => guild.delete_automod_rule(http, id(rule_id)?).await.map_err(e),
+            Action::DeleteWebhook { webhook_id } => {
+                http.delete_webhook(serenity::all::WebhookId::new(id(webhook_id)?), reason).await.map_err(e)
+            }
+            Action::DeleteInvite { code } => http.delete_invite(code, reason).await.map(|_| ()).map_err(e),
         }
     }
+}
+
+fn mask(code: &str) -> String {
+    let keep: String = code.chars().take(3).collect();
+    format!("{keep}…")
 }
 
 fn capital(s: &str) -> String {

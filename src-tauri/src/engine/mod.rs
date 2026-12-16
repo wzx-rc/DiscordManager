@@ -968,6 +968,80 @@ impl Engine {
             .collect::<Vec<_>>()))
     }
 
+    /// Server safety settings, AutoMod rules, webhooks, invites and the recent audit log.
+    /// Webhook tokens are left out.
+    pub async fn security(&self) -> Result<serde_json::Value, String> {
+        use serde_json::json;
+        let http = self.http()?;
+        let g = self.guild_id().ok_or("No server selected")?;
+        let err = |e: serenity::Error| e.to_string();
+        let guild = http.get_guild_with_counts(g).await.map_err(err)?;
+        let gv = serde_json::to_value(&guild).unwrap_or_default();
+        let pick = |k: &str| gv.get(k).cloned().unwrap_or(serde_json::Value::Null);
+        let rules = g.automod_rules(&http).await.map(|r| serde_json::to_value(r).unwrap_or_default()).unwrap_or_else(|e| json!({ "error": e.to_string() }));
+        let hooks = match g.webhooks(&http).await {
+            Ok(list) => json!(list
+                .iter()
+                .map(|w| json!({
+                    "id": w.id.to_string(),
+                    "name": w.name,
+                    "channelId": w.channel_id.map(|c| c.to_string()),
+                    "creator": w.user.as_ref().map(|u| u.name.clone()),
+                    "kind": format!("{:?}", w.kind),
+                }))
+                .collect::<Vec<_>>()),
+            Err(e) => json!({ "error": e.to_string() }),
+        };
+        let invites = match g.invites(&http).await {
+            Ok(list) => json!(list
+                .iter()
+                .map(|i| json!({
+                    "code": i.code.clone(),
+                    "channel": i.channel.name,
+                    "uses": i.uses,
+                    "maxUses": i.max_uses,
+                    "maxAgeSeconds": i.max_age,
+                    "temporary": i.temporary,
+                    "inviter": i.inviter.as_ref().map(|u| u.name.clone()),
+                    "createdAt": i.created_at.to_rfc3339(),
+                }))
+                .collect::<Vec<_>>()),
+            Err(e) => json!({ "error": e.to_string() }),
+        };
+        let audit = match g.audit_logs(&http, None, None, None, Some(100)).await {
+            Ok(log) => {
+                let names: std::collections::HashMap<_, _> = log.users.iter().map(|(id, u)| (*id, u.name.clone())).collect();
+                json!(log
+                    .entries
+                    .iter()
+                    .map(|en| json!({
+                        "at": en.id.created_at().to_rfc3339(),
+                        "action": format!("{:?}", en.action),
+                        "by": names.get(&en.user_id).cloned().unwrap_or_else(|| en.user_id.to_string()),
+                        "targetId": en.target_id.map(|t| t.to_string()),
+                        "reason": en.reason,
+                    }))
+                    .collect::<Vec<_>>())
+            }
+            Err(e) => json!({ "error": e.to_string() }),
+        };
+        Ok(json!({
+            "verificationLevel": pick("verification_level"),
+            "explicitContentFilter": pick("explicit_content_filter"),
+            "defaultNotifications": pick("default_message_notifications"),
+            "mfaLevel": pick("mfa_level"),
+            "features": pick("features"),
+            "rulesChannelId": pick("rules_channel_id"),
+            "systemChannelId": pick("system_channel_id"),
+            "approxMembers": pick("approximate_member_count"),
+            "approxOnline": pick("approximate_presence_count"),
+            "automodRules": rules,
+            "webhooks": hooks,
+            "invites": invites,
+            "auditLog": audit,
+        }))
+    }
+
     // ── Plans ────────────────────────────────────────────────────────────────
 
     fn lookup(&self) -> Lookup {
