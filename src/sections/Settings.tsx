@@ -38,7 +38,7 @@ export function SettingsSection() {
   const codeCmd = m ? `claude mcp add --transport http discord-pilot ${m.url} --header "Authorization: Bearer ${m.token}"` : "";
   const desktopJson = m
     ? JSON.stringify(
-        { mcpServers: { "discord-pilot": { command: "npx", args: ["-y", "mcp-remote", m.url, "--header", `Authorization: Bearer ${m.token}`] } } },
+        { mcpServers: { "discord-pilot": { command: "npx", args: ["-y", "mcp-remote", m.url, "--header", `Authorization:Bearer ${m.token}`] } } },
         null,
         2,
       )
@@ -96,15 +96,15 @@ export function SettingsSection() {
                 your approval here. Keep the app open while Claude works.
               </p>
               <div className="row between">
-                <span className="small">Claude Code: run once in a terminal</span>
-                <Copy text={codeCmd} label="Copy command" />
-              </div>
-              <Code>{codeCmd}</Code>
-              <div className="row between">
-                <span className="small">Claude Desktop: add to claude_desktop_config.json</span>
+                <span className="small">Claude Desktop: Settings › Developer › Edit Config, add this, then quit and reopen Claude (needs Node.js)</span>
                 <Copy text={desktopJson} label="Copy config" />
               </div>
               <Code>{desktopJson}</Code>
+              <div className="row between">
+                <span className="small">Claude Code (if installed): run once in a terminal</span>
+                <Copy text={codeCmd} label="Copy command" />
+              </div>
+              <Code>{codeCmd}</Code>
               <span className="mu xs">The token in these lines lets a program on this PC use the bot through the app. Do not share it.</span>
             </>
           ) : (

@@ -15,9 +15,9 @@ const NAV: { id: SectionId; label: string; icon: IconName }[] = [
 
 export function Logo() {
   return (
-    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-      <rect x="1" y="1" width="26" height="26" rx="7" fill="#3F4147" stroke="#4E5058" />
-      <path d="M6 15h4l2-5 4 9 2-4h4" fill="none" stroke="#5865F2" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+    <svg width="28" height="28" viewBox="0 0 1024 1024" aria-hidden="true">
+      <rect x="32" y="32" width="960" height="960" rx="224" fill="#5865F2" />
+      <path d="M196 548 H366 L440 330 L584 726 L658 512 H828" fill="none" stroke="#FFFFFF" strokeWidth="96" strokeLinejoin="round" strokeLinecap="round" />
     </svg>
   );
 }
