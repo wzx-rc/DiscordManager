@@ -57,10 +57,20 @@ Updates are signed: the private key lives only on Wzx's PC (`%USERPROFILE%\.disc
 repo secret `TAURI_SIGNING_PRIVATE_KEY`; the public key is in `src-tauri/tauri.conf.json`. Each build is versioned
 `0.3.<run number>`. Other branches publish a pre-release "Latest build (branch)" for testing.
 
-## Plugging in the real engine
+## The engine (real Discord server)
 
-1. Write `src/data/engine/EngineDataSource.ts` implementing `DataSource` (Tauri `invoke` to a Node sidecar, or a local HTTP port).
-2. Return it from `createDataSource()` in `src/data/index.ts`.
-3. Keep approval in the app: the engine must refuse to run a plan that `approvePlan` did not approve (see the manifest, section 6).
+`src-tauri/src/engine/` runs the bot inside the app (serenity):
 
-`src-tauri/src/lib.rs` already exposes an `engine_status` command as the first bridge point.
+- **Connect**: paste the bot token in the app once. It is stored in the Windows vault (Credential Manager), never in files.
+  The bot needs the Server Members and Message Content intents, and the Administrator permission for full control.
+- **Data**: channels, roles and permissions come from the gateway cache; members are listed once then kept up to date;
+  message stats are counts only (no text stored), built live plus a one-time read of the last 90 days (3,000 messages per channel max).
+  Files live in `%APPDATA%\com.wzxlabs.discordpilot\guilds\<server id>\`.
+- **Plans**: lists of actions (`actions.rs`: permissions, renames, topics, slowmode, channels, roles, members, messages).
+  They come from Claude (MCP) or from the app, and run only after **Approve** in the app. A snapshot is taken first;
+  `Snapshots › Restore` puts names, topics, categories, permissions and roles back.
+- **Claude**: a local MCP server on `http://127.0.0.1:47823/mcp` (bearer token shown in Settings). Settings gives the
+  one-line command for Claude Code and the config for Claude Desktop. Requests typed in the app's Ask box wait there until
+  Claude picks them up with `get_requests` and answers with `propose_plan`.
+
+In the browser (`npm run dev`) the app keeps using the demo data in `src/data/mock/`.

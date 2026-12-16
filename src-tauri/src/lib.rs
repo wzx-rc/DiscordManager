@@ -1,38 +1,174 @@
-//! Desktop shell for Discord Pilot.
-//!
-//! For now the UI runs on mock data (see `src/data/mock`). When the Node engine
-//! (bot + SQLite + MCP) exists, it will run as a sidecar process and these
-//! commands will forward to it. The frontend already talks to a `DataSource`
-//! interface, so swapping the mock for this bridge is a one-line change there.
+//! Desktop shell for Discord Pilot: the UI plus the Discord engine (bot + local
+//! MCP server for Claude). The UI talks to the engine through these commands.
 
-use serde::Serialize;
+mod engine;
 
-#[derive(Serialize)]
-struct EngineStatus {
-    connected: bool,
-    mode: &'static str,
-    version: &'static str,
+use engine::model::*;
+use engine::Engine;
+use std::sync::Arc;
+use tauri::{Manager, State};
+
+type E<'a> = State<'a, Arc<Engine>>;
+
+#[tauri::command]
+fn engine_status(e: E) -> EngineInfo {
+    e.info()
 }
 
-/// Lets the UI know whether a real engine is attached. Today: mock mode.
 #[tauri::command]
-fn engine_status() -> EngineStatus {
-    EngineStatus {
-        connected: false,
-        mode: "mock",
-        version: env!("CARGO_PKG_VERSION"),
+async fn engine_connect(e: E<'_>, token: String) -> Result<EngineInfo, String> {
+    e.inner().connect(token, true).await
+}
+
+#[tauri::command]
+async fn engine_disconnect(e: E<'_>) -> Result<EngineInfo, String> {
+    Ok(e.disconnect().await)
+}
+
+#[tauri::command]
+fn engine_guilds(e: E) -> Vec<GuildSummary> {
+    e.guilds()
+}
+
+#[tauri::command]
+async fn engine_select_guild(e: E<'_>, guild_id: String) -> Result<EngineInfo, String> {
+    e.inner().select_guild(guild_id).await
+}
+
+#[tauri::command]
+fn engine_servers(e: E) -> Vec<ServerSummary> {
+    e.servers()
+}
+
+#[tauri::command]
+fn engine_overview(e: E, period: i64) -> Result<Overview, String> {
+    e.overview(period)
+}
+
+#[tauri::command]
+fn engine_channels(e: E) -> Result<ChannelTree, String> {
+    e.channels()
+}
+
+#[tauri::command]
+fn engine_permissions(e: E, channel_id: String) -> Result<PermissionMatrix, String> {
+    e.permissions(&channel_id)
+}
+
+#[tauri::command]
+fn engine_roles(e: E) -> Result<Vec<Role>, String> {
+    e.roles()
+}
+
+#[tauri::command]
+fn engine_activity(e: E) -> Result<ActivityBreakdown, String> {
+    e.activity()
+}
+
+#[tauri::command]
+fn engine_members(e: E, query: MemberQuery) -> Result<MemberPage, String> {
+    e.members(query)
+}
+
+#[tauri::command]
+fn engine_plans(e: E) -> Vec<Plan> {
+    e.plans()
+}
+
+#[tauri::command]
+fn engine_log(e: E) -> Vec<LogEntry> {
+    e.log()
+}
+
+#[tauri::command]
+fn engine_suggestions(e: E, scope: String) -> Vec<Suggestion> {
+    e.suggestions(&scope)
+}
+
+#[tauri::command]
+fn engine_ask(e: E, scope: String, text: String) -> Plan {
+    e.ask(scope, text)
+}
+
+#[tauri::command]
+fn engine_create_plan(e: E, draft: serde_json::Value) -> Result<Plan, String> {
+    let mut d: PlanDraft = serde_json::from_value(draft).map_err(|x| format!("Bad plan: {x}"))?;
+    if d.source.is_none() {
+        d.source = Some("app".into());
     }
+    e.create_plan(d)
+}
+
+#[tauri::command]
+async fn engine_approve(e: E<'_>, plan_id: String) -> Result<(), String> {
+    e.inner().approve_plan(&plan_id).await
+}
+
+#[tauri::command]
+fn engine_reject(e: E, plan_id: String) -> Result<(), String> {
+    e.reject_plan(&plan_id)
+}
+
+#[tauri::command]
+fn engine_snapshot(e: E, reason: String) -> Result<SnapshotInfo, String> {
+    e.snapshot(&reason)
+}
+
+#[tauri::command]
+fn engine_snapshots(e: E) -> Vec<SnapshotInfo> {
+    e.snapshots()
+}
+
+#[tauri::command]
+async fn engine_restore(e: E<'_>, snapshot_id: String) -> Result<String, String> {
+    e.inner().restore(&snapshot_id).await
+}
+
+#[tauri::command]
+fn engine_mcp(e: E) -> McpInfo {
+    let url = engine::mcp::url();
+    McpInfo { running: url.is_some(), url: url.unwrap_or_default(), token: e.mcp_token() }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init());
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_process::init());
     builder
-        .invoke_handler(tauri::generate_handler![engine_status])
+        .setup(|app| {
+            let root = app.path().app_data_dir()?;
+            let engine = Engine::new(app.handle().clone(), root);
+            engine::mcp::start(engine.clone());
+            engine.autostart();
+            app.manage(engine);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            engine_status,
+            engine_connect,
+            engine_disconnect,
+            engine_guilds,
+            engine_select_guild,
+            engine_servers,
+            engine_overview,
+            engine_channels,
+            engine_permissions,
+            engine_roles,
+            engine_activity,
+            engine_members,
+            engine_plans,
+            engine_log,
+            engine_suggestions,
+            engine_ask,
+            engine_create_plan,
+            engine_approve,
+            engine_reject,
+            engine_snapshot,
+            engine_snapshots,
+            engine_restore,
+            engine_mcp
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Discord Pilot");
 }

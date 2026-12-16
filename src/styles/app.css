@@ -180,3 +180,5 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent);
 
 /* Auto-update veil */
 .update-veil { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(30, 31, 34, .82); backdrop-filter: blur(2px); }
+
+.code { margin: 0; padding: 12px 14px; background: var(--sunk); border-radius: 12px; font: 12px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--text); white-space: pre-wrap; word-break: break-all; max-height: 220px; overflow: auto; }

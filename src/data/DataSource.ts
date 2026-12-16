@@ -1,5 +1,10 @@
 import type {
+
   ActivityBreakdown,
+  GuildSummary,
+  McpInfo,
+  PlanDraft,
+  SnapshotInfo,
   ChannelTree,
   EngineInfo,
   LogEntry,
@@ -43,6 +48,20 @@ export interface DataSource {
   ask(serverId: string, scope: Scope, text: string): Promise<Plan>;
   approvePlan(serverId: string, planId: string): Promise<void>;
   rejectPlan(serverId: string, planId: string): Promise<void>;
+
+  /** A plan built by the app itself (rename style, member actions…). */
+  createPlan(serverId: string, draft: PlanDraft): Promise<Plan>;
+
+  // Connection to the real server (desktop app only).
+  connect(token: string): Promise<EngineInfo>;
+  disconnect(): Promise<EngineInfo>;
+  guilds(): Promise<GuildSummary[]>;
+  selectGuild(id: string): Promise<EngineInfo>;
+
+  snapshot(reason: string): Promise<SnapshotInfo>;
+  snapshots(serverId: string): Promise<SnapshotInfo[]>;
+  restore(snapshotId: string): Promise<string>;
+  mcp(): Promise<McpInfo | null>;
 
   /** Push updates (plan status, new log lines). Returns an unsubscribe. */
   subscribe(listener: () => void): () => void;

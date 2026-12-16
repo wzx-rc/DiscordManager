@@ -9,7 +9,7 @@ export function Header({ server }: { server?: ServerSummary }) {
   const { serverId, period, setPeriod } = useApp();
   const engine = useQuery((ds) => ds.engine(), []);
   const log = useQuery((ds) => ds.log(serverId), [serverId], true);
-  const o = useQuery((ds) => ds.overview(serverId, period), [serverId, period]);
+  const o = useQuery((ds) => ds.overview(serverId, period), [serverId, period], true);
   const last = log.data?.find((l) => l.ok);
   const demo = engine.data?.mode === "mock";
 
@@ -40,7 +40,7 @@ export function Header({ server }: { server?: ServerSummary }) {
 
 export function Kpis() {
   const { serverId, period } = useApp();
-  const o = useQuery((ds) => ds.overview(serverId, period), [serverId, period]);
+  const o = useQuery((ds) => ds.overview(serverId, period), [serverId, period], true);
   const plans = useQuery((ds) => ds.plans(serverId), [serverId], true);
   const waiting = plans.data?.filter((p) => p.status === "pending").length ?? 0;
   const done = plans.data?.filter((p) => p.status === "done").length ?? 0;

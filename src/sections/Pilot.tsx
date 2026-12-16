@@ -11,6 +11,7 @@ const OP = {
 
 const STATUS: Record<Plan["status"], [string, string]> = {
   pending: ["Waiting for you", "pill r"],
+  waiting: ["Sent to Claude", "pill o"],
   running: ["Running", "pill y"],
   done: ["Done", "pill g"],
   rejected: ["Rejected", "pill d"],
@@ -25,10 +26,30 @@ function PlanCard({ plan, first }: { plan: Plan; first: boolean }) {
   const running = plan.status === "running";
   const [statusLabel, statusCls] = STATUS[plan.status];
 
+  const [err, setErr] = useState("");
   const approve = () => {
     if (plan.irreversible && !confirming) return setConfirming(true);
-    void ds.approvePlan(serverId, plan.id);
+    setErr("");
+    ds.approvePlan(serverId, plan.id).catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
   };
+
+  if (plan.status === "waiting") {
+    return (
+      <article className="panel col gap-14" aria-label="Request sent to Claude">
+        <div className="row between" style={{ alignItems: "baseline" }}>
+          <p className="eb">Pilot · {plan.eyebrow}</p>
+          <span className={statusCls}>{statusLabel}</span>
+        </div>
+        {plan.request && <div className="quote">“{plan.request}”</div>}
+        {plan.detail && <p className="mu small" style={{ margin: 0, lineHeight: 1.5 }}>{plan.detail}</p>}
+        <div className="row">
+          <button className="btn" onClick={() => void ds.rejectPlan(serverId, plan.id)}>
+            Cancel
+          </button>
+        </div>
+      </article>
+    );
+  }
 
   return (
     <article className={`panel col gap-16${plan.irreversible ? " danger" : first ? " hl" : ""}`} aria-label={plan.title}>
@@ -51,6 +72,11 @@ function PlanCard({ plan, first }: { plan: Plan; first: boolean }) {
       </ul>
       <span className={`xs ${plan.irreversible ? "bad" : "mu"}`}>{plan.footnote}</span>
 
+      {err && (
+        <span className="small bad" role="alert">
+          {err}
+        </span>
+      )}
       {confirming && (
         <label className="confirm">
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} style={{ accentColor: "#F23F43", marginTop: 2 }} />
@@ -130,7 +156,8 @@ export function PilotSection() {
   const { serverId } = useApp();
   const plans = useQuery((d) => d.plans(serverId), [serverId], true);
   const [thinking, setThinking] = useState(false);
-  const open = (plans.data ?? []).filter((p) => p.status === "pending" || p.status === "running");
+  const open = (plans.data ?? []).filter((p) => p.status === "pending" || p.status === "running" || p.status === "waiting");
+  const pendingCount = open.filter((p) => p.status !== "waiting").length;
 
   const send = async (text: string) => {
     if (thinking) return;
@@ -147,7 +174,7 @@ export function PilotSection() {
       <div className="sec-head">
         <div className="col gap-8">
           <p className="eb">Pilot</p>
-          <h2 className="h2">{open.length ? `${open.length} plan${open.length > 1 ? "s" : ""} waiting for you` : "Nothing waiting"}</h2>
+          <h2 className="h2">{pendingCount ? `${pendingCount} plan${pendingCount > 1 ? "s" : ""} waiting for you` : open.length ? "Waiting for Claude" : "Nothing waiting"}</h2>
         </div>
       </div>
       <div className="grid g-2" style={{ alignItems: "start" }}>

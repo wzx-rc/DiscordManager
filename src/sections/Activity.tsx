@@ -31,7 +31,7 @@ function Meter({ name, value, w, gray }: { name: string; value: string; w: numbe
 
 export function ActivitySection() {
   const { serverId, period } = useApp();
-  const q = useQuery((ds) => ds.overview(serverId, period), [serverId, period]);
+  const q = useQuery((ds) => ds.overview(serverId, period), [serverId, period], true);
   const [hover, setHover] = useState<number | null>(null);
   const [cell, setCell] = useState<[number, number] | null>(null);
   const o = q.data;

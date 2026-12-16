@@ -119,7 +119,7 @@ export interface ActivityBreakdown {
 // ── Pilot: plans proposed by Claude, approved in the app ──────────────────
 
 export type Scope = "overview" | "channels" | "members" | "permissions" | "global";
-export type PlanStatus = "pending" | "running" | "done" | "rejected" | "failed";
+export type PlanStatus = "pending" | "waiting" | "running" | "done" | "rejected" | "failed";
 export type OpKind = "add" | "remove" | "change";
 
 export interface PlanOp {
@@ -143,6 +143,9 @@ export interface Plan {
   approveLabel: string;
   status: PlanStatus;
   createdAt: string;
+  /** why it failed, when it did */
+  error?: string | null;
+  snapshotId?: string | null;
 }
 
 export interface LogEntry {
@@ -161,7 +164,44 @@ export interface Suggestion {
 }
 
 export interface EngineInfo {
-  mode: "mock" | "engine";
+  mode: "mock" | "engine" | "disconnected";
   connected: boolean;
   label: string;
+  botName?: string | null;
+  guildId?: string | null;
+  guildName?: string | null;
+  syncing?: boolean;
+  error?: string | null;
+  needsGuild?: boolean;
+  /** true inside the desktop app, where a real bot can be connected */
+  desktop?: boolean;
+}
+
+export interface GuildSummary {
+  id: string;
+  name: string;
+}
+
+/** One step of a plan, run by the engine (see src-tauri/src/engine/actions.rs). */
+export type Action = { type: string } & Record<string, unknown>;
+
+export interface PlanDraft {
+  title: string;
+  detail?: string;
+  scope?: Scope;
+  actions: Action[];
+}
+
+export interface SnapshotInfo {
+  id: string;
+  at: string;
+  reason: string;
+  channels: number;
+  roles: number;
+}
+
+export interface McpInfo {
+  url: string;
+  token: string;
+  running: boolean;
 }

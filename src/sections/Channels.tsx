@@ -1,4 +1,5 @@
-import { useDataSource, useQuery, type Category, type Channel } from "../data";
+import { useEffect, useState } from "react";
+import { useDataSource, useQuery, type Action, type Category, type Channel } from "../data";
 import { useApp } from "../lib/app-state";
 import { smallCaps } from "../lib/format";
 import { Icon } from "../components/Icon";
@@ -18,17 +19,20 @@ export const NAMING_STYLES: NamingStyle[] = [
   { label: "Framed", cat: (n) => `「 ${n} 」`, ch: (n) => `┊ ${n}` },
 ];
 
+/** Name without leading emoji, symbols or separators, so a style is not applied twice. */
+export const baseName = (n: string) => n.replace(/^[^\p{L}\p{N}]+/u, "") || n;
+
 function DiscordSidebar({ cats, chans, style, selected, after }: { cats: Category[]; chans: Channel[]; style: NamingStyle; selected: string; after?: boolean }) {
   return (
     <div className={`dc${after ? " after" : ""}`}>
       {cats.map((c) => (
         <div key={c.id} style={{ display: "contents" }}>
-          <div className="dc-cat">{style.cat(c.name, c.emoji)}</div>
+          <div className="dc-cat">{after ? style.cat(baseName(c.name), c.emoji) : c.name}</div>
           {chans
             .filter((ch) => ch.categoryId === c.id)
             .map((ch) => (
               <div key={ch.id} className="dc-ch" style={ch.id === selected ? { background: "#404249" } : undefined}>
-                {style.ch(ch.name, ch.emoji)}
+                {after ? style.ch(baseName(ch.name), ch.emoji) : `${ch.kind === "voice" ? "🔊" : "#"} ${ch.name}`}
               </div>
             ))}
         </div>
@@ -53,9 +57,9 @@ function Check({ ok, label, note }: { ok: boolean; label: string; note: string }
 
 export function ChannelsSection() {
   const ds = useDataSource();
-  const { serverId, channelStyle, setChannelStyle, permChannel, setPermChannel } = useApp();
-  const tree = useQuery((d) => d.channels(serverId), [serverId]);
-  const matrix = useQuery((d) => d.permissions(serverId, permChannel), [serverId, permChannel]);
+  const { serverId, channelStyle, setChannelStyle, permChannel, setPermChannel, goTo } = useApp();
+  const tree = useQuery((d) => d.channels(serverId), [serverId], true);
+  const matrix = useQuery((d) => d.permissions(serverId, permChannel), [serverId, permChannel], true);
   const style = NAMING_STYLES.find((s) => s.label === channelStyle) ?? NAMING_STYLES[1];
   const t = tree.data;
   const risky = riskyCount(matrix.data);
@@ -66,9 +70,40 @@ export function ChannelsSection() {
   const topics = t?.channels.filter((c) => c.topic).length ?? 0;
   const chanName = t?.channels.find((c) => c.id === permChannel)?.name ?? permChannel;
 
-  const applyStyle = () =>
-    void ds.ask(serverId, "channels", `Rename every category and channel in the ${style.label.toLowerCase()} style, snapshot first.`);
-  const snapshot = () => void ds.ask(serverId, "channels", "Take a snapshot of every channel, role and permission now.");
+  const [note, setNote] = useState("");
+
+  // Keep the permission table on a channel that exists (demo ids differ from real ones).
+  useEffect(() => {
+    if (t && t.channels.length && !t.channels.some((c) => c.id === permChannel)) setPermChannel(t.channels[0].id);
+  }, [t, permChannel, setPermChannel]);
+
+  const applyStyle = async () => {
+    if (!t) return;
+    const actions: Action[] = [];
+    for (const c of t.categories) {
+      if (c.id === "none") continue;
+      const name = style.cat(baseName(c.name), c.emoji);
+      if (name !== c.name) actions.push({ type: "rename_channel", channel_id: c.id, name });
+    }
+    for (const c of t.channels) {
+      // Discord lowercases text channel names and turns spaces into dashes.
+      const raw = style.ch(baseName(c.name), c.emoji).replace(/^#\s*/, "");
+      const name = c.kind === "voice" ? raw : raw.toLowerCase().replace(/\s+/g, "-");
+      if (name !== c.name) actions.push({ type: "rename_channel", channel_id: c.id, name });
+    }
+    if (!actions.length) return setNote("Everything already follows this style.");
+    await ds.createPlan(serverId, { title: `Rename the sidebar in the ${style.label.toLowerCase()} style`, detail: `${actions.length} names change. Discord allows about 2 renames per channel every 10 minutes, so a big plan can take a while.`, scope: "channels", actions });
+    setNote("Plan ready in Pilot, approve it there.");
+    goTo("pilot");
+  };
+  const snapshot = async () => {
+    try {
+      await ds.snapshot("Taken from Channels");
+      setNote("Snapshot saved. Find it under Snapshots.");
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   return (
     <section id="channels" className="col gap-16">
@@ -78,10 +113,15 @@ export function ChannelsSection() {
           <h2 className="h2">{t ? `${t.categories.length} categories, ${n} channels` : "Structure and formatting"}</h2>
         </div>
         <div className="row">
-          <button className="btn" onClick={snapshot}>
+          {note && (
+            <span role="status" className="small" style={{ color: "#7983F5" }}>
+              {note}
+            </span>
+          )}
+          <button className="btn" onClick={() => void snapshot()}>
             Take a snapshot
           </button>
-          <button className="btn y" onClick={applyStyle} disabled={style.label === "Plain"}>
+          <button className="btn y" onClick={() => void applyStyle()} disabled={style.label === "Plain" || !t}>
             Apply this style
           </button>
         </div>

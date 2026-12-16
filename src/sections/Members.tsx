@@ -26,8 +26,8 @@ export function MembersSection() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState("");
 
-  const breakdown = useQuery((d) => d.activity(serverId), [serverId]);
-  const roles = useQuery((d) => d.roles(serverId), [serverId]);
+  const breakdown = useQuery((d) => d.activity(serverId), [serverId], true);
+  const roles = useQuery((d) => d.roles(serverId), [serverId], true);
   const roleById = new Map(roles.data?.map((r) => [r.id, r]) ?? []);
 
   useEffect(() => {
@@ -61,12 +61,26 @@ export function MembersSection() {
     });
 
   // Member actions never run directly: they become a plan to approve in Pilot.
-  const askFor = async (verb: string) => {
-    const names = rows.filter((m) => selected.has(m.id)).map((m) => m.name);
-    const list = names.length > 5 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : names.join(", ");
+  const chosen = () => rows.filter((m) => selected.has(m.id));
+  const plural = (n: number) => `${n} member${n > 1 ? "s" : ""}`;
+  const planFor = async (kind: "kick" | "timeout") => {
+    const list = chosen();
+    if (!list.length) return;
+    const actions = list.map((m) => (kind === "kick" ? { type: "kick", user_id: m.id } : { type: "timeout", user_id: m.id, minutes: 60 }));
     setSelected(new Set());
-    setToast(`Plan sent to Pilot: ${verb.toLowerCase()} ${names.length} member${names.length > 1 ? "s" : ""}`);
-    await ds.ask(serverId, "members", `${verb} ${list}.`);
+    await ds.createPlan(serverId, {
+      title: kind === "kick" ? `Kick ${plural(list.length)}` : `Time out ${plural(list.length)} for 1 hour`,
+      scope: "members",
+      actions,
+    });
+    setToast("Plan ready in Pilot, approve it there.");
+  };
+  const askRole = async () => {
+    const names = chosen().map((m) => `${m.name} (${m.id})`);
+    const listText = names.length > 10 ? `${names.slice(0, 10).join(", ")} and ${names.length - 10} more` : names.join(", ");
+    setSelected(new Set());
+    setToast("Sent to Claude: which role to give.");
+    await ds.ask(serverId, "members", `Give a role to ${listText}. Ask me which role if it is not obvious.`);
   };
 
   const b = breakdown.data;
@@ -157,13 +171,13 @@ export function MembersSection() {
             </span>
           )}
           <span style={{ flex: 1 }} />
-          <button className="btn sm" disabled={!selected.size} onClick={() => void askFor("Add a role to")}>
+          <button className="btn sm" disabled={!selected.size} onClick={() => void askRole()}>
             Add role
           </button>
-          <button className="btn sm" disabled={!selected.size} onClick={() => void askFor("Time out")}>
+          <button className="btn sm" disabled={!selected.size} onClick={() => void planFor("timeout")}>
             Time out
           </button>
-          <button className="btn sm r" disabled={!selected.size} onClick={() => void askFor("Kick")}>
+          <button className="btn sm r" disabled={!selected.size} onClick={() => void planFor("kick")}>
             Kick
           </button>
         </div>

@@ -10,6 +10,7 @@ const NAV: { id: SectionId; label: string; icon: IconName }[] = [
   { id: "channels", label: "Channels", icon: "hash" },
   { id: "members", label: "Members & roles", icon: "users" },
   { id: "log", label: "Flight log", icon: "clock" },
+  { id: "settings", label: "Settings", icon: "gear" },
 ];
 
 export function Logo() {
@@ -23,8 +24,9 @@ export function Logo() {
 
 export function Sidebar({ server, current }: { server?: ServerSummary; current: SectionId }) {
   const { serverId, goTo } = useApp();
-  const engine = useQuery((ds) => ds.engine(), []);
+  const engine = useQuery((ds) => ds.engine(), [], true);
   const plans = useQuery((ds) => ds.plans(serverId), [serverId], true);
+  void engine;
   const waiting = plans.data?.filter((p) => p.status === "pending").length ?? 0;
   const demo = engine.data?.mode === "mock";
   const [version, setVersion] = useState("");
@@ -43,7 +45,7 @@ export function Sidebar({ server, current }: { server?: ServerSummary; current: 
         </div>
       </div>
       <nav className="nav" aria-label="Sections">
-        {NAV.map((n) => (
+        {NAV.filter((n) => n.id !== "settings" || engine.data?.desktop).map((n) => (
           <button key={n.id} aria-current={current === n.id} onClick={() => goTo(n.id)}>
             <Icon name={n.icon} size={18} width={1.8} />
             {n.label}
@@ -56,9 +58,13 @@ export function Sidebar({ server, current }: { server?: ServerSummary; current: 
         ))}
       </nav>
       <div className="side-card">
-        <span className="eb">{demo ? "Demo data" : "Connected"}</span>
+        <span className="eb">{demo ? "Demo data" : engine.data?.syncing ? "Syncing" : "Connected"}</span>
         <span className="mu small" style={{ lineHeight: 1.45 }}>
-          {demo ? "No bot connected yet. Numbers are samples, not the server's real data." : "Claude is piloting this server."}
+          {demo
+            ? "No server connected yet. Numbers are samples, not your server's data."
+            : engine.data?.syncing
+              ? "Reading the message history. Numbers fill in as it goes."
+              : `Live data from ${engine.data?.guildName ?? "your server"}.`}
         </span>
         {version && <span className="mu xs">Version {version}, updates itself at launch</span>}
       </div>

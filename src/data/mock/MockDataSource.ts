@@ -7,7 +7,11 @@ import type {
   Member,
   MemberPage,
   MemberQuery,
+  GuildSummary,
+  McpInfo,
   Overview,
+  PlanDraft,
+  SnapshotInfo,
   Period,
   PermissionMatrix,
   Plan,
@@ -74,6 +78,7 @@ export class MockDataSource implements DataSource {
   private crowd: Member[] = [...NAMED_MEMBERS, ...generateCrowd(600)];
   private listeners = new Set<() => void>();
   private seq = 0;
+  private snaps: SnapshotInfo[] = [];
 
   private emit() {
     this.listeners.forEach((l) => l());
@@ -210,6 +215,54 @@ export class MockDataSource implements DataSource {
       ...this.logEntries,
     ];
     this.emit();
+  }
+
+  async createPlan(_serverId: string, d: PlanDraft): Promise<Plan> {
+    const plan: Plan = {
+      id: `p-${++this.seq}-${Date.now()}`,
+      scope: d.scope ?? "global",
+      source: "proactive",
+      eyebrow: "Plan from the app",
+      title: d.title,
+      detail: d.detail ?? "Demo mode: connect your server in the desktop app to run it for real.",
+      ops: d.actions.map((a) => ({ kind: "change" as const, text: String(a.type).replace(/_/g, " ") })),
+      footnote: "Nothing runs until you approve.",
+      irreversible: d.actions.some((a) => ["kick", "ban", "delete_channel", "delete_role", "send_message", "delete_messages"].includes(String(a.type))),
+      approveLabel: "Approve and run",
+      status: "pending",
+      createdAt: new Date().toISOString(),
+    };
+    this.planList = [plan, ...this.planList];
+    this.emit();
+    return structuredClone(plan);
+  }
+
+  connect(): Promise<EngineInfo> {
+    return Promise.reject(new Error("Connecting a server works in the desktop app."));
+  }
+  disconnect(): Promise<EngineInfo> {
+    return this.engine();
+  }
+  guilds(): Promise<GuildSummary[]> {
+    return wait([], 20);
+  }
+  selectGuild(): Promise<EngineInfo> {
+    return this.engine();
+  }
+  snapshot(reason: string): Promise<SnapshotInfo> {
+    const s = { id: `s-${Date.now()}`, at: new Date().toISOString(), reason, channels: CHANNELS.length, roles: ROLES.length };
+    this.snaps = [s, ...this.snaps];
+    this.emit();
+    return wait(s, 200);
+  }
+  snapshots(): Promise<SnapshotInfo[]> {
+    return wait(this.snaps, 40);
+  }
+  restore(): Promise<string> {
+    return wait("Demo mode: nothing to restore.", 300);
+  }
+  mcp(): Promise<McpInfo | null> {
+    return wait(null, 10);
   }
 
   async rejectPlan(_serverId: string, planId: string): Promise<void> {

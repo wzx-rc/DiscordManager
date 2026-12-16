@@ -9,12 +9,16 @@ import { ChannelsSection } from "./sections/Channels";
 import { MembersSection } from "./sections/Members";
 import { LogSection } from "./sections/Log";
 import { Updater } from "./components/Updater";
+import { ConnectPanel } from "./sections/Connect";
+import { SettingsSection } from "./sections/Settings";
 
-export const SECTIONS: SectionId[] = ["overview", "pilot", "activity", "channels", "members", "log"];
+export const SECTIONS: SectionId[] = ["overview", "pilot", "activity", "channels", "members", "log", "settings"];
 
 export function App() {
-  const servers = useQuery((ds) => ds.servers(), []);
-  const serverId = "wzx";
+  const servers = useQuery((ds) => ds.servers(), [], true);
+  const engine = useQuery((ds) => ds.engine(), [], true);
+  const server = servers.data?.[0];
+  const serverId = server?.id ?? "wzx";
   const [period, setPeriod] = useState<Period>(30);
   const [channelStyle, setChannelStyle] = useState("Icon");
   const [permChannel, setPermChannel] = useState("announcements");
@@ -50,17 +54,18 @@ export function App() {
       setPermChannel,
       goTo: (id) => document.getElementById(id)?.scrollIntoView({ block: "start" }),
     }),
-    [period, channelStyle, permChannel],
+    [serverId, period, channelStyle, permChannel],
   );
 
-  const server = servers.data?.find((s) => s.id === serverId);
+  const dataKey = engine.data?.mode === "engine" ? `live-${engine.data.guildId}` : "demo";
 
   return (
     <AppCtx.Provider value={state}>
       <div className="shell">
         <Sidebar server={server} current={current} />
         <main className="main" ref={mainRef}>
-          <div className="page">
+          <div className="page" key={dataKey}>
+            <ConnectPanel />
             <Header server={server} />
             <Kpis />
             <PilotSection />
@@ -68,6 +73,7 @@ export function App() {
             <ChannelsSection />
             <MembersSection />
             <LogSection />
+            <SettingsSection />
           </div>
         </main>
       </div>

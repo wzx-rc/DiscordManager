@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Period } from "../data";
 
-export type SectionId = "overview" | "pilot" | "activity" | "channels" | "members" | "log";
+export type SectionId = "overview" | "pilot" | "activity" | "channels" | "members" | "log" | "settings";
 
 export interface AppState {
   serverId: string;
