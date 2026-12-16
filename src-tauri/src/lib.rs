@@ -144,6 +144,25 @@ pub fn run() {
             app.manage(engine);
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // WebView2 sometimes keeps its old bounds after maximize/restore or a move to a
+            // monitor with another scale; the page then stays stuck in a corner. Re-apply the
+            // window's inner size to the webview now and once more after the resize settles.
+            #[cfg(windows)]
+            if matches!(
+                event,
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
+            ) {
+                fit_webview(window);
+                let w = window.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    fit_webview(&w);
+                });
+            }
+            #[cfg(not(windows))]
+            let _ = (window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             engine_status,
             engine_connect,
@@ -171,4 +190,16 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Discord Pilot");
+}
+
+#[cfg(windows)]
+fn fit_webview(window: &tauri::Window) {
+    let Ok(size) = window.inner_size() else { return };
+    if size.width == 0 || size.height == 0 {
+        return; // minimized
+    }
+    for webview in window.webviews() {
+        let _ = webview.set_position(tauri::PhysicalPosition::new(0, 0));
+        let _ = webview.set_size(size);
+    }
 }
