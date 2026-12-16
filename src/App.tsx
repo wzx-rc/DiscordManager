@@ -8,6 +8,7 @@ import { ActivitySection } from "./sections/Activity";
 import { ChannelsSection } from "./sections/Channels";
 import { MembersSection } from "./sections/Members";
 import { LogSection } from "./sections/Log";
+import { Updater } from "./components/Updater";
 
 export const SECTIONS: SectionId[] = ["overview", "pilot", "activity", "channels", "members", "log"];
 
@@ -70,6 +71,7 @@ export function App() {
           </div>
         </main>
       </div>
+      <Updater />
     </AppCtx.Provider>
   );
 }
