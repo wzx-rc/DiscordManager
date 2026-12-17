@@ -170,7 +170,7 @@ fn tools() -> Value {
             "detail": { "type": "string", "description": "One or two sentences on why" },
             "requestId": { "type": "string", "description": "The request this answers, from get_requests" },
             "scope": { "type": "string", "enum": ["overview", "channels", "members", "permissions", "global"] },
-            "actions": { "type": "array", "items": action_schema }
+            "actions": { "type": "array", "description": "Steps run in order. A later step can point at a channel or role created earlier in the same plan with \"new:<its name>\" in place of an id (e.g. category_id \"new:COMMUNITY\").", "items": action_schema }
         }), vec!["title", "actions"]) },
         { "name": "take_snapshot", "description": "Save names, topics, permissions and roles now.", "inputSchema": obj(json!({ "reason": { "type": "string" } }), vec![]) },
         { "name": "list_snapshots", "description": "Saved snapshots.", "inputSchema": obj(json!({}), vec![]) }

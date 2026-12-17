@@ -365,7 +365,16 @@ impl Action {
         }
     }
 
-    pub async fn run(&self, http: &Arc<Http>, guild: GuildId) -> Result<(), String> {
+    /// Name a later step can use as "new:<name>" to point at what this step creates.
+    pub fn created_name(&self) -> Option<&str> {
+        match self {
+            Action::CreateChannel { name, .. } | Action::CreateRole { name, .. } => Some(name.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Runs the step. `created` receives the id of a channel or role the step creates.
+    pub async fn run(&self, http: &Arc<Http>, guild: GuildId, created: &mut Option<String>) -> Result<(), String> {
         let reason = Some("Discord Pilot: plan approved in the app");
         let e = |x: serenity::Error| x.to_string();
         match self {
@@ -431,7 +440,9 @@ impl Action {
                 if let Some(t) = topic {
                     b = b.topic(t.clone());
                 }
-                guild.create_channel(http, b).await.map(|_| ()).map_err(e)
+                let ch = guild.create_channel(http, b).await.map_err(e)?;
+                *created = Some(ch.id.to_string());
+                Ok(())
             }
             Action::DeleteChannel { channel_id } => ChannelId::new(id(channel_id)?).delete(http).await.map(|_| ()).map_err(e),
             Action::CreateRole { name, color, permissions, hoist, mentionable } => {
@@ -439,7 +450,9 @@ impl Action {
                 if let Some(c) = color {
                     b = b.colour(colour(c)?);
                 }
-                guild.create_role(http, b).await.map(|_| ()).map_err(e)
+                let r = guild.create_role(http, b).await.map_err(e)?;
+                *created = Some(r.id.to_string());
+                Ok(())
             }
             Action::EditRole { role_id, name, color, add_permissions, remove_permissions } => {
                 let rid = RoleId::new(id(role_id)?);
@@ -611,6 +624,47 @@ impl Action {
             }
             Action::DeleteInvite { code } => http.delete_invite(code, reason).await.map(|_| ()).map_err(e),
             Action::PruneMembers { days } => http.start_guild_prune(guild, (*days).clamp(1, 30), reason).await.map(|_| ()).map_err(e),
+        }
+    }
+}
+
+/// Replaces every "new:<name>" string in the step with the id created earlier in the plan.
+pub fn resolve_new_ids(a: &Action, created: &std::collections::HashMap<String, String>) -> Action {
+    if created.is_empty() {
+        return a.clone();
+    }
+    fn walk(v: &mut serde_json::Value, created: &std::collections::HashMap<String, String>) {
+        match v {
+            serde_json::Value::String(s) => {
+                if let Some(id) = created.get(s.as_str()) {
+                    *s = id.clone();
+                }
+            }
+            serde_json::Value::Array(xs) => xs.iter_mut().for_each(|x| walk(x, created)),
+            serde_json::Value::Object(m) => m.values_mut().for_each(|x| walk(x, created)),
+            _ => {}
+        }
+    }
+    let Ok(mut v) = serde_json::to_value(a) else { return a.clone() };
+    walk(&mut v, created);
+    serde_json::from_value(v).unwrap_or_else(|_| a.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_ids_are_resolved() {
+        let mut m = std::collections::HashMap::new();
+        m.insert("new:general".to_string(), "123".to_string());
+        let a = Action::SetTopic { channel_id: "new:general".into(), topic: "new:general stays".into() };
+        match resolve_new_ids(&a, &m) {
+            Action::SetTopic { channel_id, topic } => {
+                assert_eq!(channel_id, "123");
+                assert_eq!(topic, "new:general stays");
+            }
+            _ => panic!(),
         }
     }
 }

@@ -183,9 +183,15 @@ struct Lookup {
 
 impl Names for Lookup {
     fn channel(&self, id: &str) -> String {
+        if let Some(n) = id.strip_prefix("new:") {
+            return format!("{n} (new)");
+        }
         id.parse::<u64>().ok().and_then(|i| self.channels.get(&i).cloned()).unwrap_or_else(|| format!("channel {id}"))
     }
     fn role(&self, id: &str) -> String {
+        if let Some(n) = id.strip_prefix("new:") {
+            return format!("@{n} (new)");
+        }
         match id.parse::<u64>() {
             Ok(i) if i == self.guild => "@everyone".into(),
             Ok(i) => self.roles.get(&i).map(|r| format!("@{r}")).unwrap_or_else(|| format!("role {id}")),
@@ -1210,11 +1216,19 @@ impl Engine {
         }
         let names = self.lookup();
         let mut done = 0;
+        // Ids of channels and roles created earlier in this plan, so later steps can
+        // point at them as "new:<name>".
+        let mut created: HashMap<String, String> = HashMap::new();
         for a in &actions {
-            if let Err(e) = a.run(&http, guild).await {
+            let a = actions::resolve_new_ids(a, &created);
+            let mut new_id = None;
+            if let Err(e) = a.run(&http, guild, &mut new_id).await {
                 let (_, line) = a.describe(&names);
                 self.finish_plan(id, "failed", Some(format!("Stopped at “{line}”: {e}")), snap_id, done, actions.len());
                 return Err(e);
+            }
+            if let (Some(i), Some(n)) = (new_id, a.created_name()) {
+                created.insert(format!("new:{n}"), i);
             }
             done += 1;
         }
