@@ -89,7 +89,16 @@ pub enum Action {
         #[serde(default)]
         reason: Option<String>,
     },
-    SendMessage { channel_id: String, content: String },
+    SendMessage {
+        channel_id: String,
+        content: String,
+        /// https URL of a picture to attach (downloaded and uploaded with the message)
+        #[serde(default)]
+        image_url: Option<String>,
+        /// pin the message once posted
+        #[serde(default)]
+        pin: bool,
+    },
     DeleteMessages { channel_id: String, message_ids: Vec<String> },
     /// Server-wide safety settings. Each field is optional; missing fields stay as they are.
     SetServerSecurity {
@@ -317,7 +326,16 @@ impl Action {
                     format!("Ban {}", n.member(user_id))
                 },
             ),
-            Action::SendMessage { channel_id, content } => ("add", format!("Post in #{}: “{}”", n.channel(channel_id), short(content, 80))),
+            Action::SendMessage { channel_id, content, image_url, pin } => (
+                "add",
+                format!(
+                    "Post in #{}{}{}: “{}”",
+                    n.channel(channel_id),
+                    if image_url.is_some() { " with a picture" } else { "" },
+                    if *pin { ", pinned" } else { "" },
+                    short(content, 80)
+                ),
+            ),
             Action::DeleteMessages { channel_id, message_ids } => ("remove", format!("Delete {} messages in #{}", message_ids.len(), n.channel(channel_id))),
             Action::SetServerSecurity { verification_level, explicit_content_filter, default_notifications } => {
                 let mut parts = Vec::new();
@@ -494,7 +512,22 @@ impl Action {
                 .ban_with_reason(http, UserId::new(id(user_id)?), (*delete_message_days).min(7), r.as_deref().unwrap_or("Discord Pilot"))
                 .await
                 .map_err(e),
-            Action::SendMessage { channel_id, content } => ChannelId::new(id(channel_id)?).say(http, content).await.map(|_| ()).map_err(e),
+            Action::SendMessage { channel_id, content, image_url, pin } => {
+                use serenity::all::{CreateAttachment, CreateMessage};
+                let ch = ChannelId::new(id(channel_id)?);
+                let mut b = CreateMessage::new().content(content.clone());
+                if let Some(u) = image_url {
+                    if !u.starts_with("https://") {
+                        return Err("The picture must be an https:// link".into());
+                    }
+                    b = b.add_file(CreateAttachment::url(http, u).await.map_err(e)?);
+                }
+                let m = ch.send_message(http, b).await.map_err(e)?;
+                if *pin {
+                    m.pin(http).await.map_err(e)?;
+                }
+                Ok(())
+            }
             Action::DeleteMessages { channel_id, message_ids } => {
                 let ch = ChannelId::new(id(channel_id)?);
                 let ids: Vec<serenity::all::MessageId> = message_ids.iter().filter_map(|m| m.parse::<u64>().ok()).map(serenity::all::MessageId::new).collect();
