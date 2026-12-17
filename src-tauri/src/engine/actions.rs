@@ -512,6 +512,12 @@ impl Action {
                 .ban_with_reason(http, UserId::new(id(user_id)?), (*delete_message_days).min(7), r.as_deref().unwrap_or("Discord Pilot"))
                 .await
                 .map_err(e),
+            Action::SendMessage { .. } => {
+                // Owner's rule: the bot never posts under its own name. Messages are drafted
+                // by Claude and posted by the owner from their own account.
+                Err("Pilot never posts messages under its own name. Post this text yourself.".into())
+            }
+            #[allow(unreachable_patterns)]
             Action::SendMessage { channel_id, content, image_url, pin } => {
                 use serenity::all::{CreateAttachment, CreateMessage};
                 let ch = ChannelId::new(id(channel_id)?);
