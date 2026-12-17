@@ -531,12 +531,18 @@ impl Action {
             Action::DeleteMessages { channel_id, message_ids } => {
                 let ch = ChannelId::new(id(channel_id)?);
                 let ids: Vec<serenity::all::MessageId> = message_ids.iter().filter_map(|m| m.parse::<u64>().ok()).map(serenity::all::MessageId::new).collect();
-                for chunk in ids.chunks(100) {
+                // Discord only bulk-deletes messages younger than 14 days; older ones go one by one.
+                let limit = chrono::Utc::now().timestamp() - 13 * 86_400;
+                let (recent, old): (Vec<_>, Vec<_>) = ids.into_iter().partition(|m| m.created_at().unix_timestamp() > limit);
+                for chunk in recent.chunks(100) {
                     if chunk.len() == 1 {
                         ch.delete_message(http, chunk[0]).await.map_err(e)?;
                     } else {
                         ch.delete_messages(http, chunk.to_vec()).await.map_err(e)?;
                     }
+                }
+                for m in old {
+                    ch.delete_message(http, m).await.map_err(e)?;
                 }
                 Ok(())
             }
