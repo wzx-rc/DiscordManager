@@ -136,6 +136,10 @@ async fn call(engine: &Arc<Engine>, name: &str, a: Value) -> Result<Value, Strin
             let p = engine.create_plan(draft)?;
             ser(json!({ "planId": p.id, "status": "waiting for approval in the Discord Pilot app", "steps": p.ops, "irreversible": p.irreversible }))
         }
+        "withdraw_plan" => {
+            engine.reject_plan(&s("planId").ok_or("planId is required")?)?;
+            ser(json!({ "withdrawn": true }))
+        }
         "take_snapshot" => ser(engine.snapshot(&s("reason").unwrap_or_else(|| "Asked by Claude".into()))?),
         "list_snapshots" => ser(engine.snapshots()),
         _ => Err(format!("Unknown tool {name}")),
@@ -172,6 +176,7 @@ fn tools() -> Value {
             "scope": { "type": "string", "enum": ["overview", "channels", "members", "permissions", "global"] },
             "actions": { "type": "array", "description": "Steps run in order. A later step can point at a channel or role created earlier in the same plan with \"new:<its name>\" in place of an id (e.g. category_id \"new:COMMUNITY\").", "items": action_schema }
         }), vec!["title", "actions"]) },
+        { "name": "withdraw_plan", "description": "Withdraw one of your own pending plans that is outdated or replaced, so the user doesn't see duplicates. Only pending plans; never one the user is still deciding on unless you replace it.", "inputSchema": obj(json!({ "planId": { "type": "string" } }), vec!["planId"]) },
         { "name": "take_snapshot", "description": "Save names, topics, permissions and roles now.", "inputSchema": obj(json!({ "reason": { "type": "string" } }), vec![]) },
         { "name": "list_snapshots", "description": "Saved snapshots.", "inputSchema": obj(json!({}), vec![]) }
     ])
