@@ -144,7 +144,13 @@ fn engine_mcp(e: E) -> McpInfo {
 pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build()).plugin(tauri_plugin_process::init());
+    let builder = builder
+        // A second launch (desktop shortcut while it runs in the tray) opens the
+        // running app instead of starting a second bot.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN_ARG])))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
     builder
         .setup(|app| {
             let root = app.path().app_data_dir()?;
@@ -152,9 +158,30 @@ pub fn run() {
             engine::mcp::start(engine.clone());
             engine.autostart();
             app.manage(engine);
+            #[cfg(desktop)]
+            {
+                // Runs in the background: starts with Windows (hidden, in the tray) so the
+                // bot keeps counting messages and guarding the server while the PC is on.
+                use tauri_plugin_autostart::ManagerExt;
+                let auto = app.autolaunch();
+                if !auto.is_enabled().unwrap_or(false) {
+                    let _ = auto.enable();
+                }
+                tray(app)?;
+                if !std::env::args().any(|a| a == HIDDEN_ARG) {
+                    show_main(app.handle());
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Closing the window keeps the app running in the tray. Quit from the tray menu.
+            #[cfg(desktop)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+                return;
+            }
             // WebView2 sometimes keeps its old bounds after maximize/restore or a move to a
             // monitor with another scale; the page then stays stuck in a corner. Re-apply the
             // window's inner size to the webview now and once more after the resize settles.
@@ -202,6 +229,47 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Discord Pilot");
+}
+
+#[cfg(desktop)]
+const HIDDEN_ARG: &str = "--hidden";
+
+#[cfg(desktop)]
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+#[cfg(desktop)]
+fn tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let open = MenuItem::with_id(app, "open", "Open Discord Pilot", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit (stops watching the server)", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &sep, &quit])?;
+    let mut b = TrayIconBuilder::with_id("main")
+        .tooltip("Discord Pilot: watching your server")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => show_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|t, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show_main(t.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        b = b.icon(icon.clone());
+    }
+    b.build(app)?;
+    Ok(())
 }
 
 #[cfg(windows)]

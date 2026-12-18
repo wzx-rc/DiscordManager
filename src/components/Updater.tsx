@@ -5,8 +5,9 @@ type Phase = { kind: "idle" } | { kind: "downloading"; version: string; pct: num
 const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 /**
- * Checks GitHub for a newer build when the app starts. If there is one, it is
- * downloaded, installed and the app restarts on it, with no click needed.
+ * Checks GitHub for a newer build when the app starts, then every 6 hours (the app
+ * lives in the tray for days). If there is one, it is downloaded, installed and the
+ * app restarts on it, with no click needed.
  * Offline or no update: nothing shows.
  */
 export function Updater() {
@@ -15,7 +16,10 @@ export function Updater() {
   useEffect(() => {
     if (!inTauri()) return;
     let cancelled = false;
-    (async () => {
+    let running = false;
+    const run = async () => {
+      if (running) return;
+      running = true;
       try {
         const { check } = await import("@tauri-apps/plugin-updater");
         const { relaunch } = await import("@tauri-apps/plugin-process");
@@ -37,9 +41,13 @@ export function Updater() {
         console.warn("Update check failed", e);
         setPhase({ kind: "idle" });
       }
-    })();
+      running = false;
+    };
+    void run();
+    const timer = window.setInterval(() => void run(), 6 * 60 * 60 * 1000);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
   }, []);
 
