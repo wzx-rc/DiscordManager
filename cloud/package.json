@@ -1,0 +1,1 @@
+{ "name": "wzx-spam-watch", "private": true, "type": "module", "scripts": { "test": "node test.mjs true && node test.mjs false" } }
