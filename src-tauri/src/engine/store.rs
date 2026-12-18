@@ -63,6 +63,9 @@ impl Paths {
     pub fn log(&self, guild: u64) -> PathBuf {
         self.guild_dir(guild).join("log.json")
     }
+    pub fn progress(&self, guild: u64) -> PathBuf {
+        self.guild_dir(guild).join("progress.json")
+    }
     pub fn snapshots(&self, guild: u64) -> PathBuf {
         self.guild_dir(guild).join("snapshots")
     }

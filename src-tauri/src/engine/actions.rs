@@ -170,6 +170,33 @@ pub enum Action {
     DeleteInvite { code: String },
     /// Discord prune: kick members with NO role who have not been online for `days` (1-30).
     PruneMembers { days: u8 },
+    /// Unlock roles by message count. The app counts messages and gives each step's
+    /// role when a member reaches it. Replaces the current steps; counts are kept.
+    SetProgression {
+        #[serde(default = "yes")]
+        enabled: bool,
+        #[serde(default)]
+        steps: Vec<ProgressStep>,
+        /// messages shorter than this don't count (default 3 characters)
+        #[serde(default)]
+        min_chars: Option<usize>,
+        /// at most one counted message per member in this many seconds (default 60)
+        #[serde(default)]
+        cooldown_secs: Option<i64>,
+        /// members with one of these roles are not counted (staff, veterans)
+        #[serde(default)]
+        skip_roles: Vec<String>,
+    },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ProgressStep {
+    pub messages: u32,
+    pub add_role: String,
+    #[serde(default)]
+    pub remove_role: Option<String>,
+    #[serde(default)]
+    pub label: String,
 }
 
 fn yes() -> bool {
@@ -380,7 +407,49 @@ impl Action {
             Action::DeleteWebhook { webhook_id } => ("remove", format!("Delete webhook {webhook_id}")),
             Action::DeleteInvite { code } => ("remove", format!("Delete invite {}", mask(code))),
             Action::PruneMembers { days } => ("remove", format!("Prune members with no role who were not online for {days} days")),
+            Action::SetProgression { enabled, steps, .. } => {
+                if !*enabled {
+                    return ("change", "Stop unlocking roles by message count".into());
+                }
+                let list = steps
+                    .iter()
+                    .map(|s| {
+                        let what = if s.label.is_empty() { String::new() } else { format!(" ({})", s.label) };
+                        format!("{} messages: {}{what}", s.messages, n.role(&s.add_role))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ("change", format!("Unlock roles by message count: {list}"))
+            }
         }
+    }
+
+    /// For set_progression: the setup the engine should apply (counts are kept by the engine).
+    pub fn progression(&self) -> Option<Result<crate::engine::progress::Progression, String>> {
+        let Action::SetProgression { enabled, steps, min_chars, cooldown_secs, skip_roles } = self else { return None };
+        Some((|| {
+            let mut out = crate::engine::progress::Progression { enabled: *enabled, ..Default::default() };
+            for s in steps {
+                if s.messages == 0 {
+                    return Err("A step needs at least 1 message".to_string());
+                }
+                out.steps.push(crate::engine::progress::Step {
+                    messages: s.messages,
+                    add_role: id(&s.add_role)?,
+                    remove_role: s.remove_role.as_deref().map(id).transpose()?,
+                    label: s.label.clone(),
+                });
+            }
+            out.steps.sort_by_key(|s| s.messages);
+            if let Some(m) = min_chars {
+                out.min_chars = *m;
+            }
+            if let Some(c) = cooldown_secs {
+                out.cooldown_secs = (*c).max(0);
+            }
+            out.skip_roles = skip_roles.iter().map(|r| id(r)).collect::<Result<_, _>>()?;
+            Ok(out)
+        })())
     }
 
     /// Name a later step can use as "new:<name>" to point at what this step creates.
@@ -512,6 +581,8 @@ impl Action {
                 .ban_with_reason(http, UserId::new(id(user_id)?), (*delete_message_days).min(7), r.as_deref().unwrap_or("Discord Pilot"))
                 .await
                 .map_err(e),
+            // Applied by the engine itself (see Engine::approve_plan), nothing to do on Discord.
+            Action::SetProgression { .. } => Ok(()),
             Action::SendMessage { .. } => {
                 // Owner's rule: the bot never posts under its own name. Messages are drafted
                 // by Claude and posted by the owner from their own account.

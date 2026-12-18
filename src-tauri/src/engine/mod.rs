@@ -8,6 +8,7 @@
 pub mod actions;
 pub mod mcp;
 pub mod model;
+pub mod progress;
 pub mod stats;
 pub mod store;
 
@@ -68,6 +69,7 @@ struct State {
     plans: Vec<Plan>,
     log: Vec<LogEntry>,
     seen: HashSet<u64>,
+    progress: progress::Progression,
 }
 
 pub struct Engine {
@@ -215,6 +217,7 @@ impl Engine {
             st.stats = store::load(&paths.stats(g));
             st.plans = store::load(&paths.plans(g));
             st.log = store::load(&paths.log(g));
+            st.progress = store::load(&paths.progress(g));
             // A plan cut by an app restart did not finish.
             for p in st.plans.iter_mut().filter(|p| p.status == "running") {
                 p.status = "failed".into();
@@ -407,6 +410,7 @@ impl Engine {
     fn switch_guild_locked(&self, s: &mut State, guild: Option<u64>) {
         if let Some(old) = s.config.guild_id {
             store::save(&self.paths.stats(old), &s.stats);
+            store::save(&self.paths.progress(old), &s.progress);
         }
         s.config.guild_id = guild;
         s.members.clear();
@@ -415,8 +419,10 @@ impl Engine {
             s.stats = store::load(&self.paths.stats(g));
             s.plans = store::load(&self.paths.plans(g));
             s.log = store::load(&self.paths.log(g));
+            s.progress = store::load(&self.paths.progress(g));
         } else {
             s.stats = Stats::default();
+            s.progress = Default::default();
             s.plans.clear();
             s.log.clear();
         }
@@ -469,6 +475,7 @@ impl Engine {
         let mut s = self.lock();
         if let (Some(g), true) = (s.config.guild_id, s.stats_dirty) {
             store::save(&self.paths.stats(g), &s.stats);
+            store::save(&self.paths.progress(g), &s.progress);
             s.stats_dirty = false;
         }
     }
@@ -598,6 +605,7 @@ impl Engine {
         }
         self.lock().syncing = false;
         self.save_stats();
+        self.grant_all_due();
         self.changed(false);
     }
 
@@ -613,6 +621,8 @@ impl Engine {
                 continue;
             }
             s.stats.record(ch, m.author.id.get(), *m.timestamp);
+            let roles = s.members.get(&m.author.id.get()).map(|x| x.roles.clone()).unwrap_or_default();
+            let _ = Self::progress_count(&mut s, m, &roles);
             let c = s.stats.cursors.entry(ch).or_default();
             c.newest = c.newest.max(m.id.get());
             if c.oldest == 0 || m.id.get() < c.oldest {
@@ -1222,6 +1232,20 @@ impl Engine {
         for a in &actions {
             let a = actions::resolve_new_ids(a, &created);
             let mut new_id = None;
+            if let Some(p) = a.progression() {
+                match p {
+                    Ok(p) => {
+                        self.apply_progression(p);
+                        done += 1;
+                        continue;
+                    }
+                    Err(e) => {
+                        let (_, line) = a.describe(&names);
+                        self.finish_plan(id, "failed", Some(format!("Stopped at “{line}”: {e}")), snap_id, done, actions.len());
+                        return Err(e);
+                    }
+                }
+            }
             if let Err(e) = a.run(&http, guild, &mut new_id).await {
                 let (_, line) = a.describe(&names);
                 self.finish_plan(id, "failed", Some(format!("Stopped at “{line}”: {e}")), snap_id, done, actions.len());
@@ -1444,7 +1468,7 @@ impl Engine {
 
     // ── Gateway events ───────────────────────────────────────────────────────
 
-    fn on_message(&self, m: &Message) {
+    fn on_message(self: &Arc<Self>, m: &Message) {
         let Some(g) = m.guild_id else { return };
         if Some(g) != self.guild_id() || m.author.bot {
             return;
@@ -1460,8 +1484,109 @@ impl Engine {
             c.oldest = m.id.get();
         }
         s.stats_dirty = true;
+        let roles: Vec<u64> = match &m.member {
+            Some(pm) => pm.roles.iter().map(|r| r.get()).collect(),
+            None => s.members.get(&m.author.id.get()).map(|x| x.roles.clone()).unwrap_or_default(),
+        };
+        let due = Self::progress_count(&mut s, m, &roles);
         drop(s);
+        self.grant_steps(m.author.id.get(), due);
         self.changed(true);
+    }
+
+    /// Counts one message toward the unlock steps; returns the steps now due.
+    fn progress_count(s: &mut State, m: &Message, roles: &[u64]) -> Vec<progress::Step> {
+        let chars = m.content.trim().chars().count();
+        match s.progress.count(m.author.id.get(), roles, *m.timestamp, chars) {
+            Some(_) => {
+                s.stats_dirty = true;
+                s.progress.due(m.author.id.get(), roles)
+            }
+            None => vec![],
+        }
+    }
+
+    /// Gives the roles of the steps a member reached (and takes away the step's
+    /// remove_role). Runs in the background; failures go to the flight log and are
+    /// retried at the next sync.
+    fn grant_steps(self: &Arc<Self>, user: u64, steps: Vec<progress::Step>) {
+        if steps.is_empty() {
+            return;
+        }
+        let (Ok(http), Some(guild)) = (self.http(), self.guild_id()) else { return };
+        let name = self.lock().members.get(&user).map(|m| m.name.clone()).unwrap_or_else(|| format!("member {user}"));
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let reason = Some("Discord Pilot: message count unlock");
+            for st in steps {
+                let res = http.add_member_role(guild, UserId::new(user), RoleId::new(st.add_role), reason).await;
+                let remove = {
+                    let mut s = me.lock();
+                    let remove = match &res {
+                        Ok(()) => {
+                            let r = st.remove_role.filter(|r| s.members.get(&user).map(|m| m.roles.contains(r)).unwrap_or(false));
+                            if let Some(m) = s.members.get_mut(&user) {
+                                if !m.roles.contains(&st.add_role) {
+                                    m.roles.push(st.add_role);
+                                }
+                            }
+                            let what = if st.label.is_empty() { String::new() } else { format!(": {} unlocked", st.label) };
+                            me.add_log(&mut s, true, format!("{name} reached {} messages{what}", st.messages));
+                            r
+                        }
+                        Err(e) => {
+                            me.add_log(&mut s, false, format!("Could not give {name} the role for {} messages: {e}", st.messages));
+                            None
+                        }
+                    };
+                    me.save_plans(&s);
+                    remove
+                };
+                if let Some(r) = remove {
+                    if http.remove_member_role(guild, UserId::new(user), RoleId::new(r), reason).await.is_ok() {
+                        if let Some(m) = me.lock().members.get_mut(&user) {
+                            m.roles.retain(|x| *x != r);
+                        }
+                    }
+                }
+            }
+            me.changed(true);
+        });
+    }
+
+    /// Members who reached a step while a grant failed or the app was closed.
+    fn grant_all_due(self: &Arc<Self>) {
+        let due = {
+            let s = self.lock();
+            if !s.progress.enabled {
+                return;
+            }
+            let roles: HashMap<u64, Vec<u64>> = s.members.iter().map(|(k, m)| (*k, m.roles.clone())).collect();
+            s.progress.all_due(&roles)
+        };
+        let mut by_user: HashMap<u64, Vec<progress::Step>> = HashMap::new();
+        for (u, st) in due {
+            by_user.entry(u).or_default().push(st);
+        }
+        for (u, steps) in by_user {
+            self.grant_steps(u, steps);
+        }
+    }
+
+    pub fn progression(&self) -> serde_json::Value {
+        self.lock().progress.summary()
+    }
+
+    fn apply_progression(self: &Arc<Self>, p: progress::Progression) {
+        let mut s = self.lock();
+        let counts = std::mem::take(&mut s.progress.counts);
+        let since = s.progress.since.clone();
+        s.progress = progress::Progression { counts, since: since.or_else(|| Some(Utc::now().to_rfc3339())), ..p };
+        if let Some(g) = s.config.guild_id {
+            store::save(&self.paths.progress(g), &s.progress);
+        }
+        drop(s);
+        self.grant_all_due();
     }
 
     fn on_member(&self, m: &DMember, joined: bool) {
