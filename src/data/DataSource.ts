@@ -3,6 +3,7 @@ import type {
   ActivityBreakdown,
   GuildSummary,
   McpInfo,
+  SpamGuard,
   PlanDraft,
   SnapshotInfo,
   ChannelTree,
@@ -62,6 +63,8 @@ export interface DataSource {
   snapshots(serverId: string): Promise<SnapshotInfo[]>;
   restore(snapshotId: string): Promise<string>;
   mcp(): Promise<McpInfo | null>;
+  spamGuard(): Promise<SpamGuard | null>;
+  setSpamGuard(on: boolean): Promise<SpamGuard | null>;
 
   /** Push updates (plan status, new log lines). Returns an unsubscribe. */
   subscribe(listener: () => void): () => void;

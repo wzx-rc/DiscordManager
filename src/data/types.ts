@@ -200,6 +200,19 @@ export interface SnapshotInfo {
   roles: number;
 }
 
+export interface SpamGuard {
+  enabled: boolean;
+  since: string | null;
+  windowSecs: number;
+  timeoutChannels: number;
+  banChannels: number;
+  linkBanChannels: number;
+  timeoutMinutes: number;
+  minChars: number;
+  exemptRoles: number[];
+  noBanRoles: number[];
+}
+
 export interface McpInfo {
   url: string;
   token: string;

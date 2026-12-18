@@ -8,6 +8,7 @@ import type {
   GuildSummary,
   LogEntry,
   McpInfo,
+  SpamGuard,
   MemberPage,
   MemberQuery,
   Overview,
@@ -97,6 +98,12 @@ export class EngineDataSource implements DataSource {
   }
   mcp() {
     return call<McpInfo>("engine_mcp");
+  }
+  spamGuard() {
+    return call<SpamGuard>("engine_spam_guard");
+  }
+  setSpamGuard(on: boolean) {
+    return call<SpamGuard>("engine_set_spam_guard", { on });
   }
   subscribe(listener: () => void) {
     let un: (() => void) | undefined;

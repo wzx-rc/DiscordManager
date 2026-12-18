@@ -125,6 +125,16 @@ async fn engine_restore(e: E<'_>, snapshot_id: String) -> Result<String, String>
 }
 
 #[tauri::command]
+fn engine_spam_guard(e: E) -> engine::guard::GuardConfig {
+    e.spam_guard()
+}
+
+#[tauri::command]
+fn engine_set_spam_guard(e: E, on: bool) -> engine::guard::GuardConfig {
+    e.set_spam_guard(on)
+}
+
+#[tauri::command]
 fn engine_mcp(e: E) -> McpInfo {
     let url = engine::mcp::url();
     McpInfo { running: url.is_some(), url: url.unwrap_or_default(), token: e.mcp_token() }
@@ -186,7 +196,9 @@ pub fn run() {
             engine_snapshot,
             engine_snapshots,
             engine_restore,
-            engine_mcp
+            engine_mcp,
+            engine_spam_guard,
+            engine_set_spam_guard
         ])
         .run(tauri::generate_context!())
         .expect("error while running Discord Pilot");

@@ -7,6 +7,7 @@
 
 pub mod actions;
 pub mod mcp;
+pub mod guard;
 pub mod model;
 pub mod progress;
 pub mod stats;
@@ -70,6 +71,8 @@ struct State {
     log: Vec<LogEntry>,
     seen: HashSet<u64>,
     progress: progress::Progression,
+    guard_cfg: guard::GuardConfig,
+    guard: guard::Guard,
 }
 
 pub struct Engine {
@@ -218,6 +221,7 @@ impl Engine {
             st.plans = store::load(&paths.plans(g));
             st.log = store::load(&paths.log(g));
             st.progress = store::load(&paths.progress(g));
+            st.guard_cfg = store::load(&paths.guard(g));
             // A plan cut by an app restart did not finish.
             for p in st.plans.iter_mut().filter(|p| p.status == "running") {
                 p.status = "failed".into();
@@ -420,9 +424,12 @@ impl Engine {
             s.plans = store::load(&self.paths.plans(g));
             s.log = store::load(&self.paths.log(g));
             s.progress = store::load(&self.paths.progress(g));
+            s.guard_cfg = store::load(&self.paths.guard(g));
+            s.guard = Default::default();
         } else {
             s.stats = Stats::default();
             s.progress = Default::default();
+            s.guard_cfg = Default::default();
             s.plans.clear();
             s.log.clear();
         }
@@ -614,7 +621,8 @@ impl Engine {
         s.stats.cursors.entry(ch).or_default().history_done = true;
     }
 
-    fn count_batch(&self, ch: u64, batch: &[Message]) {
+    fn count_batch(self: &Arc<Self>, ch: u64, batch: &[Message]) {
+        let mut verdicts = vec![];
         let mut s = self.lock();
         for m in batch {
             if m.author.bot || !s.seen.insert(m.id.get()) {
@@ -623,6 +631,9 @@ impl Engine {
             s.stats.record(ch, m.author.id.get(), *m.timestamp);
             let roles = s.members.get(&m.author.id.get()).map(|x| x.roles.clone()).unwrap_or_default();
             let _ = Self::progress_count(&mut s, m, &roles);
+            if let Some(v) = Self::guard_check(&mut s, m, &roles) {
+                verdicts.push((m.author.id.get(), m.author.name.clone(), v));
+            }
             let c = s.stats.cursors.entry(ch).or_default();
             c.newest = c.newest.max(m.id.get());
             if c.oldest == 0 || m.id.get() < c.oldest {
@@ -630,6 +641,10 @@ impl Engine {
             }
         }
         s.stats_dirty = true;
+        drop(s);
+        for (u, n, v) in verdicts {
+            self.guard_act(u, n, v);
+        }
     }
 
     // ── Queries for the UI and for Claude ───────────────────────────────────
@@ -1232,6 +1247,20 @@ impl Engine {
         for a in &actions {
             let a = actions::resolve_new_ids(a, &created);
             let mut new_id = None;
+            if let Some(c) = a.spam_guard() {
+                match c {
+                    Ok(c) => {
+                        self.tune_spam_guard(c);
+                        done += 1;
+                        continue;
+                    }
+                    Err(e) => {
+                        let (_, line) = a.describe(&names);
+                        self.finish_plan(id, "failed", Some(format!("Stopped at “{line}”: {e}")), snap_id, done, actions.len());
+                        return Err(e);
+                    }
+                }
+            }
             if let Some(p) = a.progression() {
                 match p {
                     Ok(p) => {
@@ -1489,9 +1518,107 @@ impl Engine {
             None => s.members.get(&m.author.id.get()).map(|x| x.roles.clone()).unwrap_or_default(),
         };
         let due = Self::progress_count(&mut s, m, &roles);
+        let verdict = Self::guard_check(&mut s, m, &roles);
         drop(s);
         self.grant_steps(m.author.id.get(), due);
+        if let Some(v) = verdict {
+            self.guard_act(m.author.id.get(), m.author.name.clone(), v);
+        }
         self.changed(true);
+    }
+
+    fn guard_check(s: &mut State, m: &Message, roles: &[u64]) -> Option<guard::Verdict> {
+        if !s.guard_cfg.enabled {
+            return None;
+        }
+        if let Some(since) = s.guard_cfg.since.as_deref().and_then(|x| DateTime::parse_from_rfc3339(x).ok()) {
+            if *m.timestamp < since {
+                return None;
+            }
+        }
+        let files: Vec<(String, u32)> = m.attachments.iter().map(|a| (a.filename.clone(), a.size)).collect();
+        let fp = guard::fingerprint(&m.content, &files);
+        let cfg = s.guard_cfg.clone();
+        s.guard.check(&cfg, m.author.id.get(), roles, m.channel_id.get(), m.id.get(), m.timestamp.unix_timestamp(), fp)
+    }
+
+    /// Carries out the spam guard's verdict and writes it to the flight log.
+    fn guard_act(self: &Arc<Self>, user: u64, fallback: String, v: guard::Verdict) {
+        let (Ok(http), Some(guild)) = (self.http(), self.guild_id()) else { return };
+        let name = self.lock().members.get(&user).map(|m| m.name.clone()).unwrap_or(fallback);
+        let minutes = self.lock().guard_cfg.timeout_minutes.clamp(1, 40_320);
+        let me = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let reason = "Discord Pilot spam guard: same message in several channels";
+            let (ok, text) = match v {
+                guard::Verdict::Ban { channels } => match guild.ban_with_reason(&http, UserId::new(user), 1, reason).await {
+                    Ok(()) => {
+                        me.lock().guard.forget(user);
+                        (true, format!("Spam guard banned {name}: same message in {channels} channels. Their last 24 h of messages were deleted."))
+                    }
+                    Err(e) => (false, format!("Spam guard could not ban {name}: {e}")),
+                },
+                guard::Verdict::Timeout { messages, channels } => {
+                    let mut deleted = 0;
+                    for (ch, msg) in &messages {
+                        if ChannelId::new(*ch).delete_message(&http, serenity::all::MessageId::new(*msg)).await.is_ok() {
+                            deleted += 1;
+                        }
+                    }
+                    let until = Utc::now() + chrono::Duration::minutes(minutes as i64);
+                    let res = match serenity::all::Timestamp::from_unix_timestamp(until.timestamp()) {
+                        Ok(ts) => guild
+                            .edit_member(&http, UserId::new(user), serenity::all::EditMember::new().disable_communication_until_datetime(ts).audit_log_reason(reason))
+                            .await
+                            .map(|_| ())
+                            .map_err(|e| e.to_string()),
+                        Err(e) => Err(e.to_string()),
+                    };
+                    match res {
+                        Ok(()) => (true, format!("Spam guard: {name} posted the same message in {channels} channels. {deleted} deleted, muted {minutes} min.")),
+                        Err(e) => (false, format!("Spam guard deleted {deleted} copies from {name} but could not mute them: {e}")),
+                    }
+                }
+            };
+            {
+                let mut s = me.lock();
+                me.add_log(&mut s, ok, text);
+                me.save_plans(&s);
+            }
+            me.changed(true);
+        });
+    }
+
+    pub fn spam_guard(&self) -> guard::GuardConfig {
+        self.lock().guard_cfg.clone()
+    }
+
+    /// Only the owner switches the guard on or off, from the app.
+    pub fn set_spam_guard(&self, on: bool) -> guard::GuardConfig {
+        let mut s = self.lock();
+        s.guard_cfg.enabled = on;
+        s.guard_cfg.since = if on { Some(Utc::now().to_rfc3339()) } else { None };
+        let text = if on { "Spam guard turned on" } else { "Spam guard turned off" };
+        self.add_log(&mut s, true, text.into());
+        if let Some(g) = s.config.guild_id {
+            store::save(&self.paths.guard(g), &s.guard_cfg);
+        }
+        self.save_plans(&s);
+        let out = s.guard_cfg.clone();
+        drop(s);
+        self.changed(false);
+        out
+    }
+
+    /// Tuning from an approved plan; never changes on/off.
+    fn tune_spam_guard(&self, mut c: guard::GuardConfig) {
+        let mut s = self.lock();
+        c.enabled = s.guard_cfg.enabled;
+        c.since = s.guard_cfg.since.clone();
+        s.guard_cfg = c;
+        if let Some(g) = s.config.guild_id {
+            store::save(&self.paths.guard(g), &s.guard_cfg);
+        }
     }
 
     /// Counts one message toward the unlock steps; returns the steps now due.

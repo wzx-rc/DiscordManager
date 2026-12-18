@@ -187,6 +187,29 @@ pub enum Action {
         #[serde(default)]
         skip_roles: Vec<String>,
     },
+    /// Tune the spam guard (same message in several channels). Only the owner can
+    /// switch it on or off, in the app's Settings; this never changes that.
+    TuneSpamGuard {
+        #[serde(default)]
+        window_secs: Option<i64>,
+        #[serde(default)]
+        timeout_channels: Option<usize>,
+        #[serde(default)]
+        ban_channels: Option<usize>,
+        /// ban threshold when the message holds a link or a picture
+        #[serde(default)]
+        link_ban_channels: Option<usize>,
+        #[serde(default)]
+        timeout_minutes: Option<u32>,
+        #[serde(default)]
+        min_chars: Option<usize>,
+        /// never touched
+        #[serde(default)]
+        exempt_roles: Vec<String>,
+        /// muted, never banned
+        #[serde(default)]
+        no_ban_roles: Vec<String>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -421,7 +444,54 @@ impl Action {
                     .join(", ");
                 ("change", format!("Unlock roles by message count: {list}"))
             }
+            Action::TuneSpamGuard { window_secs, timeout_channels, ban_channels, link_ban_channels, exempt_roles, no_ban_roles, .. } => {
+                let d = crate::engine::guard::GuardConfig::default();
+                let names = |l: &[String]| l.iter().map(|r| n.role(r)).collect::<Vec<_>>().join(", ");
+                let mut t = format!(
+                    "Spam guard: same message in {} channels within {} s = muted, {}+ = banned ({}+ with a link or picture)",
+                    timeout_channels.unwrap_or(d.timeout_channels),
+                    window_secs.unwrap_or(d.window_secs),
+                    ban_channels.unwrap_or(d.ban_channels),
+                    link_ban_channels.unwrap_or(d.link_ban_channels)
+                );
+                if !exempt_roles.is_empty() {
+                    t.push_str(&format!("; never for {}", names(exempt_roles)));
+                }
+                if !no_ban_roles.is_empty() {
+                    t.push_str(&format!("; only muted for {}", names(no_ban_roles)));
+                }
+                ("change", t)
+            }
         }
+    }
+
+    /// For tune_spam_guard: the settings the engine should apply (on/off stays the owner's).
+    pub fn spam_guard(&self) -> Option<Result<crate::engine::guard::GuardConfig, String>> {
+        let Action::TuneSpamGuard { window_secs, timeout_channels, ban_channels, link_ban_channels, timeout_minutes, min_chars, exempt_roles, no_ban_roles } = self else { return None };
+        Some((|| {
+            let mut c = crate::engine::guard::GuardConfig::default();
+            if let Some(x) = window_secs {
+                c.window_secs = (*x).clamp(5, 3600);
+            }
+            if let Some(x) = timeout_channels {
+                c.timeout_channels = (*x).max(2);
+            }
+            if let Some(x) = ban_channels {
+                c.ban_channels = (*x).max(2);
+            }
+            if let Some(x) = link_ban_channels {
+                c.link_ban_channels = (*x).max(2);
+            }
+            if let Some(x) = timeout_minutes {
+                c.timeout_minutes = *x;
+            }
+            if let Some(x) = min_chars {
+                c.min_chars = *x;
+            }
+            c.exempt_roles = exempt_roles.iter().map(|r| id(r)).collect::<Result<_, _>>()?;
+            c.no_ban_roles = no_ban_roles.iter().map(|r| id(r)).collect::<Result<_, _>>()?;
+            Ok(c)
+        })())
     }
 
     /// For set_progression: the setup the engine should apply (counts are kept by the engine).
@@ -582,7 +652,7 @@ impl Action {
                 .await
                 .map_err(e),
             // Applied by the engine itself (see Engine::approve_plan), nothing to do on Discord.
-            Action::SetProgression { .. } => Ok(()),
+            Action::SetProgression { .. } | Action::TuneSpamGuard { .. } => Ok(()),
             Action::SendMessage { .. } => {
                 // Owner's rule: the bot never posts under its own name. Messages are drafted
                 // by Claude and posted by the owner from their own account.

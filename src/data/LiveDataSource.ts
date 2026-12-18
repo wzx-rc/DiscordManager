@@ -69,6 +69,8 @@ export class LiveDataSource implements DataSource {
   guilds = () => this.real.guilds();
   selectGuild = (id: string) => this.real.selectGuild(id).finally(() => this.listeners.forEach((l) => l()));
   mcp = () => this.real.mcp();
+  spamGuard = () => this.real.spamGuard();
+  setSpamGuard = (on: boolean) => this.real.setSpamGuard(on).finally(() => this.listeners.forEach((l) => l()));
 
   subscribe(listener: () => void) {
     this.listeners.add(listener);

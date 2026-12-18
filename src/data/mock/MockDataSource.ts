@@ -9,6 +9,7 @@ import type {
   MemberQuery,
   GuildSummary,
   McpInfo,
+  SpamGuard,
   Overview,
   PlanDraft,
   SnapshotInfo,
@@ -262,6 +263,12 @@ export class MockDataSource implements DataSource {
     return wait("Demo mode: nothing to restore.", 300);
   }
   mcp(): Promise<McpInfo | null> {
+    return wait(null, 10);
+  }
+  spamGuard(): Promise<SpamGuard | null> {
+    return wait(null, 10);
+  }
+  setSpamGuard(): Promise<SpamGuard | null> {
     return wait(null, 10);
   }
 

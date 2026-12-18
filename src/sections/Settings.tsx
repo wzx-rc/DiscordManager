@@ -30,6 +30,7 @@ export function SettingsSection() {
   const ds = useDataSource();
   const info = useQuery((d) => d.engine(), [], true);
   const mcp = useQuery((d) => d.mcp(), []);
+  const guard = useQuery((d) => d.spamGuard(), [], true);
   const [busy, setBusy] = useState(false);
   const i = info.data;
   if (!i?.desktop) return null;
@@ -86,6 +87,33 @@ export function SettingsSection() {
             </div>
           )}
         </div>
+
+        {i.connected && guard.data && (
+          <div className="panel col gap-14">
+            <p className="eb">Spam guard</p>
+            <p className="mu small" style={{ margin: 0, lineHeight: 1.5 }}>
+              Catches a member posting the same text, link or picture in several channels within {guard.data.windowSecs} s. In{" "}
+              {guard.data.timeoutChannels} channels: the copies are deleted and the member is muted {guard.data.timeoutMinutes} min. With a
+              link or a picture in {guard.data.linkBanChannels} channels, or any message in {guard.data.banChannels}: banned, and their last
+              24 h of messages deleted. It acts on its own, without a plan to approve, while this app is open. Everything goes to the flight log.
+            </p>
+            <div className="chk">
+              <span className="grow">{guard.data.enabled ? "On" : "Off"}</span>
+              <button
+                className={guard.data.enabled ? "btn r" : "btn y"}
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  await ds.setSpamGuard(!guard.data!.enabled).catch(() => undefined);
+                  setBusy(false);
+                  guard.reload();
+                }}
+              >
+                {guard.data.enabled ? "Turn off" : "Turn on"}
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="panel col gap-14">
           <p className="eb">Let Claude pilot the server</p>
